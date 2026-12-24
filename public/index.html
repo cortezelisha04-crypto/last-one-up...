@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Last One Up</title>
+<meta name="claude:search" content="Last One Up is a Gorilla Tag style horror fan game for VR headsets, computers and phones. You play a small ape with arm-swing Gorilla Locomotion in dark woods at night, climbing trees, a water tower and a lodge to find four fuses that open a gate, alone or online with friends in public and private rooms picked on a computer in a hollow stump, while a silent long-limbed monster hunts and climbs after you. Change your name and color on the same computer. Pixel-textured low-poly look, moonlight and lamp light, and no sound except your own footsteps.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Jersey+10&family=Jersey+20&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--ink:#e8e0cc;--dim:#a9a28f;--paint:#c9482b}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:#0b1011;color:var(--ink);font:20px/1.25 "Jersey 20",ui-monospace,monospace;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
+canvas#view{position:fixed;inset:0;width:100%;height:100%;display:block}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<canvas id="view"></canvas>
+
+<style>
+#menu{position:fixed;inset:0;display:flex;flex-direction:column;justify-content:space-between;padding:clamp(18px,4vw,48px);pointer-events:none;overflow:auto}
+#menu[hidden]{display:none}
+#menu>*{pointer-events:auto}
+h1{font:400 clamp(56px,min(15vw,21vh),160px)/.76 "Jersey 10",ui-monospace,monospace;margin:0;width:min-content;text-shadow:0 5px 0 #0009}
+.go{display:flex;flex-direction:column;align-items:flex-start;gap:6px}
+.go button{background:none;border:0;padding:4px 0;min-height:44px;font-size:clamp(30px,4vw,42px);text-shadow:0 3px 0 #000a;text-align:left}
+.go button:not(:disabled):hover{color:var(--paint)}
+.go button:disabled{color:var(--dim);cursor:default}
+.keys{color:var(--ink);font-size:18px;margin:0;max-width:34em;text-shadow:0 2px 0 #000}
+.by{color:var(--dim);font-size:16px;margin:6px 0 0;max-width:40em;text-shadow:0 2px 0 #000}
+.by a{color:inherit}
+</style>
+<div id="menu">
+  <h1>Last one up</h1>
+  <div class="go">
+    <button id="vr" hidden disabled>Put on headset</button>
+    <button id="play" disabled>Loading</button>
+    <p class="keys" id="keys">WASD and mouse. Shift runs. Space jumps, hold it against anything to climb.</p>
+    <p class="by">Fan game, not made by Another Axiom. <a href="https://sketchfab.com/3d-models/player-model-for-your-gtag-fangame-ed476879a88d4351ab53b5e1d1e403e4">Player model for your gtag fangame</a> by DeltaGT, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>, rigged and recolored.</p>
+  </div>
+</div>
+
+<style>
+#touch{position:fixed;inset:0;display:none;pointer-events:none}
+#stick{position:absolute;left:24px;bottom:28px;width:124px;height:124px;border:3px solid #e8e0cc55;border-radius:50%}
+#nub{position:absolute;left:38px;top:38px;width:42px;height:42px;background:#e8e0cc77;border-radius:50%}
+#hop{position:absolute;right:28px;bottom:44px;width:92px;height:92px;border-radius:50%;border:3px solid #e8e0cc55;background:none;pointer-events:auto;font-size:22px}
+#back{position:absolute;right:16px;top:12px;min-height:44px;padding:0 10px;background:none;border:0;pointer-events:auto;color:var(--dim)}
+#dot{position:fixed;left:50%;top:50%;width:6px;height:6px;margin:-3px;background:var(--ink);pointer-events:none}
+#dot[hidden]{display:none}
+#dark{position:fixed;inset:0;background:#000;opacity:0;pointer-events:none}
+</style>
+<div id="touch"><div id="stick"><div id="nub"></div></div><button id="hop">Jump</button><button id="back">Menu</button></div>
+<div id="dot" hidden></div>
+<div id="dark"></div>
+
+<script src="./config.js"></script>
+<script type="importmap">{"imports":{"three":"./vendor/three.module.min.js","three/addons/":"./vendor/jsm/"}}</script>
+<script type="module" src="./main.js"></script>
+</body>
+</html>
