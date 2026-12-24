@@ -144,7 +144,7 @@ export function buildMap() {
     B.tube('metal', [L(-.52, .366, -.12), L(-.52, .46, -.12)], [.036, .042], 9, { solid: null }); }
 
   /* the mods' room: a steel box dug into the bank behind the stump. the only way in is the vent */
-  const rack = v(0, F, 41.02), vent = v(0, F, 35.5), ventTris = [];
+  const rack = v(0, F, 41.02), perks = v(1.72, F, 39.75), vent = v(0, F, 35.5), ventTris = [];
   { const Z0 = 37.4, Z1 = 41.2, W = 1.9, H = 2.3, D = (m, x0, x1, y0, y1, z0, z1, o) => B.box(m, (x0 + x1) / 2, F + (y0 + y1) / 2, (z0 + z1) / 2, x1 - x0, y1 - y0, z1 - z0, { cut: .5, turn: false, ...o }), h = .5, t = .06, vh = 1.2;
     D('steel', -h - t, h + t, -t, 0, 35.5, Z0); D('steel', -h - t, h + t, vh, vh + t, 35.5, Z0); for (const s of [-1, 1]) D('steel', ...(s < 0 ? [-h - t, -h] : [h, h + t]), 0, vh, 35.5, Z0);       // the vent
     for (const z of [36.15, 36.85]) { D('steel', -h, h, 0, .014, z, z + .07); D('steel', -h, h, vh - .03, vh, z, z + .07); for (const s of [-1, 1]) D('steel', ...(s < 0 ? [-h, -h + .03] : [h - .03, h]), 0, vh, z, z + .07); }   // where the sections join
@@ -157,6 +157,7 @@ export function buildMap() {
     D('plank', -1.86, -1.4, .4, .46, 38.1, 40.2, { cut: .4 }); for (const z of [38.2, 40.02]) D('plank', -1.8, -1.46, 0, .4, z, z + .08); B.box('plank', 1.5, F + .24, 38.0, .6, .48, .5, { ry: .12 }); B.box('plank', 1.46, F + .62, 38.02, .42, .28, .4, { ry: -.3 }); B.tube('metal', [v(1.6, F, 38.75), v(1.6, F + .42, 38.75)], [.15, .15], 9);
     B.box('steel', 0, F + H - .03, 39.3, .3, .06, .16, { solid: false }); bulb(0, F + H - .16, 39.3, BULB, .72, 7, .07); B.lamp(0, F + .95, 36.4, BULB, .1, 2.4);
     const c = { cut: .4 }, P = (x, y, a, b, k = .05) => B.box('plank', rack.x + x, rack.y + y, rack.z + .02, a, b, k, c); P(0, .88, 1.74, .94, .06); P(-.91, .69, .1, 1.38, .09); P(.91, .69, .1, 1.38, .09); P(0, .385, 1.92, .09, .1); P(.01, 1.375, 1.96, .08, .1);
+    { const X = perks.x + .02, Z = perks.z, Q = (z, y, b, a, k = .05) => B.box('plank', X, F + y, Z + z, k, b, a, c); Q(0, .88, .94, 1.32, .06); for (const s of [-1, 1]) Q(s * .7, .69, 1.38, .1, .09); Q(0, .385, .09, 1.5, .1); Q(0, 1.375, .08, 1.54, .1); }
     const n0 = B.solid.surf.length, q = [v(h, F, 35.52), v(-h, F, 35.52), v(-h, F + vh, 35.52), v(h, F + vh, 35.52)]; B.solid.add(q[0], q[1], q[2], 'metal'); B.solid.add(q[0], q[2], q[3], 'metal'); for (let i = n0; i < B.solid.surf.length; i++) ventTris.push(i); }
 
   /* lodge */
@@ -237,7 +238,7 @@ export function buildMap() {
   for (let i = 0; i < 1500; i++) { const x = (rnd() * 2 - 1) * 40, z = (rnd() * 2 - 1) * 40; if (segDist(ROAD, x, z) < 1.7 || segDist(ROAD2, x, z) < 1.7 || Math.abs(z - ravine(x)) < 2.4 || Math.hypot(x, z - 33) < 4 || segDist(CAVE, x, z) < 3 || (Math.abs(x + 22) < 5.3 && z > -26.3 && z < -15.4) || noise(x / 6, z / 6) < .32) continue; const y = height(x, z) - .04, a = rnd() * PI, h = .3 + rnd() * .38, w = h * .62; if (yard(x, z) < .4) continue; for (const b of [a, a + PI / 2]) { const c = Math.cos(b) * w, s = Math.sin(b) * w, up = v(0, 1, 0), P = [v(x - c, y, z - s), v(x + c, y, z + s), v(x + c, y + h, z + s), v(x - c, y + h, z - s)]; B.tri('tuft', P[0], P[1], P[2], [0, 0], [1, 0], [1, 1], up, up, up); B.tri('tuft', P[0], P[2], P[3], [0, 0], [1, 1], [0, 1], up, up, up); } }
 
   B.solid.finish(); B.shade.finish();
-  return { B, glow, fuses, g0, gateTris, desk, rack, vent, ventTris };
+  return { B, glow, fuses, g0, gateTris, desk, rack, perks, vent, ventTris };
 }
 
 /* ---- light: moon, sky and lamps, worked out once per vertex ---- */

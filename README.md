@@ -16,7 +16,7 @@ Everyone has a player ID on the NAME page of the computer in the stump.
 
 1. On Render, open last-one-up, then Environment, then Add Environment Variable.
 2. Key: `MODS`. Value: the IDs of whoever should be a mod, with commas between them, like `K7Q2XM4P, 9FHT3WAC`
-3. Save. It restarts by itself, and those people are mods.
+3. Save. It restarts by itself, and those people are mods. Whoever is first in the list is the owner.
 
 Bans are kept in memory and in a small file. Render's free plan wipes files when it sleeps or updates, so bans reset then.
 

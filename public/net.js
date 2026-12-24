@@ -23,6 +23,7 @@ export class Net {
   quick() { const r = this.open().find(r => r.n < MAX && r.code !== this.code); return r ? this.join(r.code, false, true) : this.make(true); }
   makeCode() { const used = new Set(this.open().map(r => r.code)); let c; do c = Array.from({ length: 4 }, () => 'ABCDEFGHJKLMNPRSTUVWXYZ'[Math.random() * 23 | 0]).join(''); while (used.has(c)); return c; }
   make(pub) { return this.join(this.makeCode(), false, pub); }
+  get isOwner() { return !!this.api?.isMod && !!this.api.isOwner; }
   get isMod() { return !!this.api?.isMod; }
   async join(code, again, pub) {
     if (this.status === 'banned') return false;
@@ -43,7 +44,7 @@ export class Net {
   drop(k) { const o = this.others.get(k); if (!o) return; this.others.delete(k); this.onLeave(k, o); }
   // everything in here was sent by somebody else's page, so none of it is trusted
   hear(p) { const d = p.presence || {}; if (!Array.isArray(d.h)) return; let o = this.others.get(p.peer); if (o && o.raw === p.presence) return; if (!o) { if (this.others.size >= MAX + 5) return; this.others.set(p.peer, o = { id: p.peer }); } o.raw = p.presence; o.at = performance.now();
-    o.name = cleanName(d.n) || 'APE'; o.color = cleanColor(d.c); o.head = vec(d.h); o.q = vec(d.q, 4); o.yaw = num(d.y, -7, 7); o.vel = vec(d.v); o.hands = [0, 1].map(i => { const a = vec(d.a?.[i], 10); return { p: a.slice(0, 3), dir: a.slice(3, 6), palm: a.slice(6, 9), curl: num(a[9], 0, 1) }; }); o.on = d.on === 1; o.talk = d.vo === 1; o.mod = d.md === 1; o.hammer = o.mod ? num(d.hm, 0, 2) | 0 : 0; o.badge = o.mod && d.bd === 1; o.noise = num(d.z, 0, 2); o.bit = num(d.b, 0, 1e6);
+    o.name = cleanName(d.n) || 'APE'; o.color = cleanColor(d.c); o.head = vec(d.h); o.q = vec(d.q, 4); o.yaw = num(d.y, -7, 7); o.vel = vec(d.v); o.hands = [0, 1].map(i => { const a = vec(d.a?.[i], 10); return { p: a.slice(0, 3), dir: a.slice(3, 6), palm: a.slice(6, 9), curl: num(a[9], 0, 1) }; }); o.on = d.on === 1; o.talk = d.vo === 1; o.mod = d.md === 1 || d.md === 2; o.owner = d.md === 2; o.hammer = o.mod ? num(d.hm, 0, 3) | 0 : 0; o.badge = o.owner && d.bd === 2 ? 2 : o.mod && d.bd ? 1 : 0; o.noise = num(d.z, 0, 2); o.bit = num(d.b, 0, 1e6);
     o.fuses = Array.isArray(d.f) && d.f.length === 4 ? d.f.map(f => ({ s: num(f?.[0], 0, 1e6), at: ['home', 'you', 'in', 'drop'].includes(f?.[1]) ? f[1] : 'home', who: String(f?.[2] || '').slice(0, 40), p: vec(f?.[3]) })) : null; o.round = Array.isArray(d.r) ? [num(d.r[0], 0, 1e6), d.r[1] === 1] : [0, false];
     const m = d.m; o.mon = Array.isArray(m) && m.length === 8 ? [m[0] === 1, ['away', 'roam', 'search', 'stare', 'slip', 'chase', 'climb', 'air', 'perch'].includes(m[1]) ? m[1] : 'roam', vec(m[2]), vec(m[3]), vec(m[4]), num(m[5], 0, 1), num(m[6], 0, 9), Array.isArray(m[7]) ? vec(m[7]) : 0] : null; }
   send(d) { const t = performance.now(); if (!this.room || t - this.last < 50) return; this.last = t; this.room.presence(d).catch(() => {}); for (const o of [...this.others.values()]) if (t - o.at > GONE) this.drop(o.id); }
