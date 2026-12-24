@@ -19,6 +19,10 @@ const clean = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice
 const LIST = (process.env.MODS || process.env.MOD_CODES || '').split(/[,\n]/).map(s => s.trim()).filter(Boolean), IDS = new Set(LIST.filter(x => !x.includes(':')).map(clean));
 const pidOf = dev => dev.length < 16 ? '' : [...sha('luo-id ' + dev)].slice(0, 8).map(b => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[b & 31]).join('');
 const MODS = LIST.filter(x => x.includes(':')).map(x => { const [a, b] = x.split(':'); return { name: clean(a), code: clean(b) }; }).filter(m => { if (m.code && m.code.length < 6) console.log(`The mod code for ${m.name} is too short, so it is off. Use 6 or more letters and numbers.`); return m.code.length >= 6; }).map(m => ({ name: m.name, h: sha(m.code) }));
+// always mods, whatever is set on Render: the owner first, then his friend. the codes are only here as fingerprints, so nobody can read them out of this file
+const HOME = process.env.NO_HOME ? { ids: [], codes: [] } : { ids: ['TFKY37UH', 'C6RX9H95'], codes: ['0d0375edf8f81eb0024f953e9f0ffbf05dad239a75477531f99a3ce5879aec82', '3f64f646196dc15dd3ac8a35053786c7dadfc586be35ee21da40e6f4966ddd8c'] };
+HOME.ids.forEach(i => IDS.add(i)); HOME.codes.forEach((h, i) => MODS.push({ name: i ? 'FRIEND' : 'OWNER', h: Buffer.from(h, 'hex'), boss: !i }));
+const isBoss = (pid, m) => HOME.ids.length ? pid === HOME.ids[0] || !!m?.boss : !!LIST[0] && (LIST[0].includes(':') ? !!m && m === MODS[0] : clean(LIST[0]) === pid);
 const modFor = c => { const h = sha(clean(c)); let hit = null; for (const m of MODS) if (crypto.timingSafeEqual(h, m.h)) hit = m; return hit; };
 const BANFILE = path.join(path.dirname(fileURLToPath(import.meta.url)), 'bans.json'); let bans = []; try { bans = JSON.parse(fs.readFileSync(BANFILE, 'utf8')); } catch { }
 const saveBans = () => fs.writeFile(BANFILE, JSON.stringify(bans), () => {}), banned = (dev, ip) => bans.some(b => (dev && b.dev === dev) || (b.ip && b.ip === ip));
@@ -70,13 +74,13 @@ wss.on('connection', (ws, rq) => {
       if (!isMod && banned(dev, ip)) { ws.send(JSON.stringify({ t: 'kicked', ban: true })); ws.close(); return; }
       const old = typeof m.key === 'string' ? [...people.values()].find(q => q.key === m.key) : null;      // same player back after a dropped line
       if (old) { p = old; clearTimeout(p.bye); const was = p.ws; p.ws = ws; if (was !== ws) was?.close(); } else { p = { id: crypto.randomBytes(8).toString('hex'), key: crypto.randomBytes(16).toString('hex'), ws, rooms: new Set() }; people.set(p.id, p); }
-      p.dev = dev; p.ip = ip; p.mod = isMod; p.pid = pid; p.own = isMod && !!LIST[0] && (LIST[0].includes(':') ? mod === MODS[0] : clean(LIST[0]) === pid);      // whoever is first in MODS is the owner
+      p.dev = dev; p.ip = ip; p.mod = isMod; p.pid = pid; p.own = isMod && isBoss(pid, mod);
       tell(p, { t: 'you', id: p.id, key: p.key, back: !!old, pid }); if (m.code || p.mod) tell(p, { t: 'mod', ok: p.mod, own: p.own, bans: bans.length }); if (!p.rooms.has('')) enter(p, ''); else for (const r of p.rooms) tell(p, { t: 'room', room: r, peers: Object.fromEntries(rooms.get(r) || []) }); return; }
     if (p.ws !== ws) return;
     if (m.t === 'join') { const r = name(m.room); if (!r) return; if (p.rooms.size > 4) return; if (!p.mod && barred.get(r + '|' + p.dev) > Date.now()) { tell(p, { t: 'joined', room: r, ok: false, why: 'kicked' }); return; } tell(p, { t: 'joined', room: r, ok: enter(p, r) }); }
     else if (m.t === 'leave') { const r = name(m.room); if (r) exit(p, r); }
     else if (m.t === 'p') { const r = name(m.room), R = r !== null && rooms.get(r); if (!R?.has(p.id) || !m.d || typeof m.d !== 'object' || raw.length > 5000) return; if (r) { if (p.mod) { m.d.md = p.own ? 2 : 1; if (!p.own && m.d.bd) m.d.bd = 1; } else { delete m.d.md; delete m.d.hm; delete m.d.bd; } } R.set(p.id, m.d); all(r, { t: 'p', room: r, id: p.id, d: m.d }, p.id); }
-    else if (m.t === 'mod') { if (tooMany(ip)) { tell(p, { t: 'mod', ok: false, wait: true }); return; } const w = modFor(m.code); if (!w) miss(ip); p.mod = !!w || IDS.has(p.pid); p.own = p.mod && (p.own || !!w && w === MODS[0] && LIST[0].includes(':')); tell(p, { t: 'mod', ok: p.mod, own: p.own, bans: bans.length }); if (w) console.log(w.name + ' is on as a mod'); }
+    else if (m.t === 'mod') { if (tooMany(ip)) { tell(p, { t: 'mod', ok: false, wait: true }); return; } const w = modFor(m.code); if (!w) miss(ip); p.mod = !!w || IDS.has(p.pid); p.own = p.mod && (p.own || isBoss(p.pid, w)); tell(p, { t: 'mod', ok: p.mod, own: p.own, bans: bans.length }); if (w) console.log(w.name + ' is on as a mod'); }
     else if (m.t === 'unmod') p.mod = false;
     else if (m.t === 'strike') { const o = people.get(m.id), r = [...p.rooms].find(r => r && o?.rooms.has(r)); if (!p.mod || !o || o.mod || !r) return; all(r, { t: 'bonk', room: r, id: o.id, by: p.id, ban: !!m.ban });
       if (m.ban) { const shared = [...people.values()].some(q => q.mod && q.ip === o.ip); bans.push({ dev: o.dev, ip: shared ? '' : o.ip, name: clean(rooms.get(r)?.get(o.id)?.n).slice(0, 12), at: Date.now() }); bans = bans.slice(-500); saveBans(); for (const q of people.values()) if (q.mod) tell(q, { t: 'mod', ok: true, own: q.own, bans: bans.length }); } else barred.set(r + '|' + o.dev, Date.now() + 300000);
