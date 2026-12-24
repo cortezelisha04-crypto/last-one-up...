@@ -16,7 +16,7 @@ export function connect(address) {
       if (m.t === 'you') { const fresh = id && id !== m.id; id = m.id; key = m.key; api.pid = m.pid || ''; up = true; tries = 0; conn.forEach(f => f(true)); if (fresh) for (const n of R.keys()) if (n) put({ t: 'join', room: n }); for (const [n, q] of R) if (Object.keys(q.pr).length) put({ t: 'p', room: n, d: q.pr }); first(api); return; }
       if (m.t === 'mod') { api.isMod = m.ok; api.isOwner = !!(m.ok && m.own); api.bans = m.bans || 0; if (!m.ok && !m.old) code = ''; try { m.ok ? localStorage.setItem('luo-mod', code) : m.old || localStorage.removeItem('luo-mod'); } catch (x) { } modW?.(m); modW = null; return; }
       if (m.t === 'kicked') { for (const n of [...R.keys()]) if (n) R.delete(n); out = true; if (m.ban) { first(api); setTimeout(() => heard.forEach(f => f(m)), 60); return; } }
-      if (m.t === 'kicked' || m.t === 'bonk' || m.t === 'fling' || m.t === 'ev') { heard.forEach(f => f(m)); return; }
+      if (m.t === 'kicked' || m.t === 'bonk' || m.t === 'fling' || m.t === 'zap' || m.t === 'ev') { heard.forEach(f => f(m)); return; }
       const q = m.room !== undefined ? room(m.room) : null;
       if (m.t === 'room') { q.m = new Map(Object.entries(m.peers).map(([k, d]) => [k, peer(k, d)])); fire(q); } else if (m.t === 'in') { q.m.set(m.id, peer(m.id, {})); fire(q); } else if (m.t === 'out') { q.m.delete(m.id); fire(q); } else if (m.t === 'p') { q.m.set(m.id, peer(m.id, m.d)); fire(q); }
       else if (m.t === 'joined') { const w = wait.get(m.room); wait.delete(m.room); w?.(m.ok ? true : m.why || false); } else if (m.t === 'sig') sigs.forEach(f => f(m.from, m.d)); };
@@ -27,7 +27,7 @@ export function connect(address) {
     async presence(d) { const q = room(name); for (const k in d) if (d[k] === null) delete q.pr[k]; else q.pr[k] = d[k]; if (!q.due) q.due = setTimeout(() => { q.due = 0; if (R.get(name) === q) put({ t: 'p', room: name, d: q.pr }); }, 15); },
     async leave() { put({ t: 'leave', room: name }); R.delete(name); } });
   const api = { ...calls(''), signal: (to, d) => put({ t: 'sig', to, d }), onSignal: f => sigs.push(f), onNews: f => heard.add(f), isMod: false, bans: 0, pid: '',
-    mod(c) { code = String(c); return new Promise(r => { modW = r; put({ t: 'mod', code }); setTimeout(r, 6000, null); }); }, unmod() { code = ''; try { localStorage.removeItem('luo-mod'); } catch (e) { } api.isMod = false; put({ t: 'unmod' }); }, strike: (id, ban) => put({ t: 'strike', id, ban }), event: (k, on, to) => put({ t: 'ev', k, on, to }), fling: (id, v) => put({ t: 'fling', id, v }), pardon: () => put({ t: 'pardon' }),
+    mod(c) { code = String(c); return new Promise(r => { modW = r; put({ t: 'mod', code }); setTimeout(r, 6000, null); }); }, unmod() { code = ''; try { localStorage.removeItem('luo-mod'); } catch (e) { } api.isMod = false; put({ t: 'unmod' }); }, strike: (id, ban) => put({ t: 'strike', id, ban }), event: (k, on, to) => put({ t: 'ev', k, on, to }), fling: (id, v) => put({ t: 'fling', id, v }), zap: (k, id) => put({ t: 'zap', k, id }), pardon: () => put({ t: 'pardon' }),
     async join(name) { if (!up) throw { code: 'upstream_error' }; const q = room(name); const ok = await Promise.race([new Promise(r => { wait.set(name, r); put({ t: 'join', room: name }); }), new Promise(r => setTimeout(r, 7000, null))]); if (ok !== true) { R.delete(name); throw { code: ok === 'kicked' ? 'kicked' : ok === false ? 'limit_reached' : 'upstream_error' }; } return calls(name); } };
   open(); return ready;
 }

@@ -5,18 +5,18 @@ import { STUMP } from './map.js';
 const V = T.Vector3, Q = T.Quaternion, v = (x, y, z) => new V(x, y, z), rnd = (a, b) => a + Math.random() * (b - a), clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 
 const H = 48, N = 96;
-class Nav {                                    // one-metre grid of places it can stand
-  constructor(w) {
-    this.h = new Float32Array(N * N); this.ok = new Uint8Array(N * N); this.w = w;
-    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const x = i - H + .5, z = j - H + .5, k = j * N + i, g = this.ground(x, z); this.h[k] = g;
-      this.ok[k] = g > -6 && Math.max(Math.abs(x), Math.abs(z)) < 39 && Math.hypot(x - STUMP.x, z - STUMP.z) > 4.8 && !w.touches(x, g + .62, z, .3) && !w.touches(x, g + 1.05, z, .28) ? 1 : 0; }
+export class Nav {                                    // one-metre grid of places it can stand
+  constructor(w, ox = 0) {
+    this.ox = ox; this.h = new Float32Array(N * N); this.ok = new Uint8Array(N * N); this.w = w;
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const x = i - H + .5 + ox, z = j - H + .5, k = j * N + i, g = this.ground(x, z); this.h[k] = g;
+      this.ok[k] = g > (ox ? -12 : -6) && Math.max(Math.abs(x - ox), Math.abs(z)) < 39 && (ox || Math.hypot(x - STUMP.x, z - STUMP.z) > 4.8) && !w.touches(x, g + .62, z, .3) && !w.touches(x, g + 1.05, z, .28) ? 1 : 0; }
   }
-  ground(x, z) { const w = this.w, a = w.ray(x, 14, z, 0, -1, 0, 30); let y = -9, from = 14, last = 99; // lowest surface with headroom
+  ground(x, z) { const w = this.w, a = w.ray(x, 14, z, 0, -1, 0, 30); let y = this.ox ? -19 : -9, from = 14, last = 99; // lowest surface with headroom
     if (!a) return y; for (let i = 0; i < 12; i++) { const q = w.ray(x, from, z, 0, -1, 0, 40); if (!q) break; const s = from - q.d; if (last - s >= 1.2 && !w.ray(x, s + .05, z, 0, 1, 0, 1.2) && (last > 90 || w.ray(x, s + .05, z, 0, 1, 0, last - s))) y = s;   // the last test keeps it out of the inside of boulders
       last = s; from = s - .02; } return y; }
-  cell(x, z) { return clamp(Math.floor(z + H), 0, N - 1) * N + clamp(Math.floor(x + H), 0, N - 1); }
-  at(k) { return v(k % N - H + .5, this.h[k], Math.floor(k / N) - H + .5); }
-  near(x, z, r = 6) { let b = -1, bd = 1e9; const c = this.cell(x, z), ci = c % N, cj = Math.floor(c / N); for (let j = Math.max(0, cj - r); j <= Math.min(N - 1, cj + r); j++) for (let i = Math.max(0, ci - r); i <= Math.min(N - 1, ci + r); i++) if (this.ok[j * N + i]) { const d = (i - H + .5 - x) ** 2 + (j - H + .5 - z) ** 2; if (d < bd) { bd = d; b = j * N + i; } } return b; }
+  cell(x, z) { return clamp(Math.floor(z + H), 0, N - 1) * N + clamp(Math.floor(x - this.ox + H), 0, N - 1); }
+  at(k) { return v(k % N - H + .5 + this.ox, this.h[k], Math.floor(k / N) - H + .5); }
+  near(x, z, r = 6) { let b = -1, bd = 1e9; const c = this.cell(x, z), ci = c % N, cj = Math.floor(c / N); for (let j = Math.max(0, cj - r); j <= Math.min(N - 1, cj + r); j++) for (let i = Math.max(0, ci - r); i <= Math.min(N - 1, ci + r); i++) if (this.ok[j * N + i]) { const d = (i - H + .5 + this.ox - x) ** 2 + (j - H + .5 - z) ** 2; if (d < bd) { bd = d; b = j * N + i; } } return b; }
   path(from, to) {
     const s = this.near(from.x, from.z), g = this.near(to.x, to.z, 8); if (s < 0 || g < 0) return null;
     const cost = new Float32Array(N * N).fill(1e9), prev = new Int32Array(N * N).fill(-1), heap = [[0, s]], gx = g % N, gz = Math.floor(g / N); cost[s] = 0;
@@ -31,11 +31,13 @@ class Nav {                                    // one-metre grid of places it ca
 
 const SCALE = 1.12;
 export class Monster {
-  constructor(gltf, B) {
-    this.B = B; this.w = B.solid; this.nav = new Nav(B.solid); this.root = new T.Group(); this.root.add(gltf.scene); this.root.scale.setScalar(SCALE); this.b = {};
-    gltf.scene.traverse(o => { this.b[o.name] = o; if (o.isMesh) { o.frustumCulled = false; if (o.material.name === 'eyes') { this.eyes = o.material = new T.MeshBasicMaterial({ color: 0xdfe6dc, fog: false }); } else this.hide = o.material = new T.MeshLambertMaterial({ vertexColors: true }); } });
+  constructor(gltf, B, nav) {
+    this.B = B; this.w = B.solid; this.nav = nav || new Nav(B.solid); this.root = new T.Group(); this.root.add(gltf.scene); this.root.scale.setScalar(SCALE); this.b = {};
+    gltf.scene.traverse(o => { this.b[o.name] = o; if (o.isMesh) { o.frustumCulled = false; if (o.material.name === 'eyes') { this.eyes = o.material = new T.MeshBasicMaterial({ color: 0xdfe6dc, fog: false }); } else if (o.material.name === 'kit') this.kit = o.material = new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide }); else { this.hide = o.material = new T.MeshLambertMaterial(o.material.map ? { map: o.material.map, side: T.DoubleSide } : { vertexColors: true });      // skin with grain in it, square like everything else here, and a wet shine off the lamps
+        const grain = s => { s.vertexShader = 'varying vec3 vB;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vB=position;'); s.fragmentShader = 'varying vec3 vB;\nfloat gr(vec3 p){p=fract(p*vec3(.1031,.1030,.0973));p+=dot(p,p.yxz+33.33);return fract((p.x+p.y)*p.z);}\n' + s.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n { float d=1.-smoothstep(3.,11.,vViewPosition.z); float g=gr(floor(vB*150.)+7.)*.5+gr(floor(vB*54.)+3.)*.32+gr(floor(vB*21.))*.18; diffuseColor.rgb*=mix(1.,.58+.86*g,d); }').replace('#include <opaque_fragment>', ' { vec3 vd=normalize(vViewPosition); float f=pow(1.-max(0.,dot(normalize(normal),vd)),3.); outgoingLight+=diffuse*(.045*f)*(.4+gr(floor(vB*54.)+3.)); }\n#include <opaque_fragment>'); }; this.hide.onBeforeCompile = grain; this.grain = grain; const own = !!o.material.map; this.hide.customProgramCacheKey = () => own ? 'hide2' : 'hide'; } } });
+    if (this.kit) { this.kit.onBeforeCompile = this.grain; this.kit.customProgramCacheKey = () => 'kit'; }
     this.root.updateMatrixWorld(true); const b = this.b;
-    const L = (s, x) => new Limb(b['arm' + s], b['fore' + s], b['hand' + s], v(x * .86, -.51, 0), v(0, 0, -1), v(-x * .51, -.86, 0)), G = (s, x) => new Limb(b['thigh' + s], b['shin' + s], b['foot' + s], v(0, -1, 0), v(0, 0, 1));
+    const L = (s, x) => { if (!this.hide.map) return new Limb(b['arm' + s], b['fore' + s], b['hand' + s], v(x * .86, -.51, 0), v(0, 0, -1), v(-x * .51, -.86, 0)); const p = k => b[k + s].getWorldPosition(v(0, 0, 0)), d = p('hand').sub(p('fore')).normalize(); return new Limb(b['arm' + s], b['fore' + s], b['hand' + s], d, v(0, 0, -1), v(d.y, -d.x, 0).multiplyScalar(x), true); }, G = (s, x) => new Limb(b['thigh' + s], b['shin' + s], b['foot' + s], v(0, -1, 0), v(0, 0, 1));
     this.limbs = [{ k: L('L', 1), s: 1, arm: true }, { k: G('R', -1), s: -1 }, { k: L('R', -1), s: -1, arm: true }, { k: G('L', 1), s: 1 }];
     this.pos = v(0, 0, 0); this.f = v(0, 0, 1); this.u = v(0, 1, 0); this.crawl = 0; this.speed = 0; this.vel = v(0, 0, 0); this.jaw = .06; this.t = 0; this.headQ = new Q(); this.tint = new T.Color(.2, .2, .2); this.reset();
   }
@@ -91,12 +93,12 @@ export class Monster {
       this.gaze = you.head; this.vel.y -= 11 * dt; this.f.lerp(v(this.vel.x, 0, this.vel.z).setLength(1), dt * 6).normalize(); this.u.lerp(v(0, 1, 0), dt * 6).normalize();
       const step = this.vel.clone().multiplyScalar(dt), L = step.length(), hit = L > 1e-6 && this.w.ray(p.x, p.y + .3, p.z, step.x / L, step.y / L, step.z / L, L + .3);
       if (hit && hit.ny < .5) { this.vel.x = this.vel.z = 0; } else p.add(step);
-      const g = this.w.ray(p.x, p.y + .6, p.z, 0, -1, 0, .65); if (g && this.vel.y < 0) { p.y += .6 - g.d; this.go(p.y - this.nav.h[this.nav.cell(p.x, p.z)] > 1.5 ? 'perch' : 'chase', 4); } if (p.y < -9) this.sleep(5);
+      const g = this.w.ray(p.x, p.y + .6, p.z, 0, -1, 0, .65); if (g && this.vel.y < 0) { p.y += .6 - g.d; this.go(p.y - this.nav.h[this.nav.cell(p.x, p.z)] > 1.5 ? 'perch' : 'chase', 4); } if (p.y < (this.nav.ox ? -19 : -9)) this.sleep(5);
     } else if (this.state === 'perch') {                            // up on a branch or platform with you
       this.gaze = you.head; const dir = d.clone().setY(0).normalize(), nx = p.x + dir.x * 3 * dt + dir.x * .3, nz = p.z + dir.z * 3 * dt + dir.z * .3, g = this.w.ray(nx, p.y + .8, nz, 0, -1, 0, 1.6);
       this.face(d, dt * 6); if (g && !you.safe && this.wait > 0 && !this.w.ray(p.x, p.y + .5, p.z, dir.x, 0, dir.z, .5)) { this.speed = 3; p.addScaledVector(dir, 3 * dt); p.y += (p.y + .8 - g.d - p.y) * Math.min(1, dt * 12); } else if (gap < 5 && this.wait > 0 && !you.safe) this.leap(you.head); else this.leap(p.clone().addScaledVector(dir, 2));
     }
-    if (['chase', 'climb', 'air', 'perch', 'slip'].includes(this.state)) want = 1;
+    if (['chase', 'climb', 'air', 'perch', 'slip'].includes(this.state)) want = this.runner && (this.state === 'chase' || this.state === 'slip') ? .22 : 1; else if (this.runner) want = Math.min(want, .3);      // this one gets up and runs
     this.crawl += (want - this.crawl) * Math.min(1, dt * (want > this.crawl ? 5 : 2.2));
   }
   bites(head) { const c = this.b.chest.getWorldPosition(v(0, 0, 0)); return this.root.visible && ['chase', 'climb', 'air', 'perch'].includes(this.state) && Math.min(this.headPos().distanceTo(head), c.distanceTo(head)) < 1.2 && this.los(c, head); }
@@ -114,9 +116,19 @@ export class Monster {
   step(dt, d, sp) { this.face(d, dt * (sp > 3 ? 9 : 4)); const l = Math.hypot(d.x, d.z); if (l < .05) return; const m = Math.min(l, sp * dt); this.speed = sp; this.pos.x += d.x / l * m; this.pos.z += d.z / l * m;
     const g = this.w.ray(this.pos.x, this.pos.y + .95, this.pos.z, 0, -1, 0, 3.5); const y = g ? this.pos.y + .95 - g.d : this.nav.h[this.nav.cell(this.pos.x, this.pos.z)]; this.pos.y += (y - this.pos.y) * Math.min(1, dt * 11); }
 
+  // moves that were animated by hand: idle, walk, run, kill. whatever they do not cover (climbing, leaping, a player's own arms) is worked out as usual
+  setMoves(m) { this.moves = m; this.mt = 0; this.mq = m.bones.map(() => new Q()); this.kill = 0; }
+  which() { if (!this.moves || this.state === 'scare' || this.state === 'pose') return null; if (this.kill > 0) return 'kill'; if (this.state === 'worn') return this.jog && !this.busy ? this.speed > 3 ? 'run' : 'walk' : null; if (['climb', 'air', 'perch'].includes(this.state)) return null; return this.speed > 3 ? 'run' : this.speed > .3 ? 'walk' : 'idle'; }
+  play(name, dt) {
+    const M = this.moves, c = M.clips[name], W = 3 + M.bones.length * 4, S = SCALE; if (this.mv !== name) { if (!this.mv) M.bones.forEach((b, i) => this.b[b].getWorldQuaternion(this.mq[i])); this.mv = name; this.mt = 0; this.mk = 0; } this.mt += dt * (name === 'run' ? Math.max(.7, this.speed / 5.2) : name === 'walk' ? Math.max(.6, this.speed / 1.6) : 1); this.mk = Math.min(1, this.mk + dt * 5); if (this.kill > 0) this.kill -= dt;
+    const once = name === 'kill', p = this.mt / c.t, k = (once ? Math.min(.999, p) : p % 1) * c.n, i = Math.floor(k) % c.n, j = once ? Math.min(c.n - 1, i + 1) : (i + 1) % c.n, u = k - Math.floor(k), d = c.d, A = i * W, B = j * W, face = new Q().setFromAxisAngle(v(0, 1, 0), Math.atan2(this.f.x, this.f.z)), e = this.mk < 1 ? this.mk * .5 : 1;
+    this.root.position.set(0, 0, 0); this.root.updateMatrixWorld(); this.b.hips.position.copy(this.pos).divideScalar(S).add(v(0, 1, 2).set(d[A] + (d[B] - d[A]) * u, d[A + 1] + (d[B + 1] - d[A + 1]) * u, d[A + 2] + (d[B + 2] - d[A + 2]) * u).divideScalar(1000).applyQuaternion(face)); this.b.hips.updateMatrixWorld(true);
+    M.bones.forEach((b, n) => { const a = A + 3 + n * 4, q = B + 3 + n * 4, t = new Q(d[a], d[a + 1], d[a + 2], d[a + 3]).normalize().slerp(new Q(d[q], d[q + 1], d[q + 2], d[q + 3]).normalize(), u); this.mq[n].slerp(face.clone().multiply(t), e); setWorld(this.b[b], this.mq[n]); }); this.limbs.forEach(l => { l.p = null; l.sw = 0; }); this.b.head.getWorldQuaternion(this.headQ);
+  }
   pose(dt) {
+    { const m = this.which(); if (m) { this.t += dt; this.play(m, dt); return; } this.mv = null; }
     this.t += dt; const c = this.crawl, f = this.f.clone(), u = this.u.clone(); u.addScaledVector(f, -u.dot(f)).normalize(); const r = new V().crossVectors(u, f), S = SCALE, t = this.t, run = Math.min(1, this.speed / 5);
-    const pitch = .1 + 1.2 * c, bob = Math.sin(t * 11) * .035 * run * c, tall = (.99 - .33 * c + bob) * S, cp = Math.cos(pitch), sp = Math.sin(pitch), sway = Math.sin(t * .8) * .035 * (1 - c);
+    const pitch = .1 + 1.2 * c + (this.runner && c < .55 ? .16 * run : 0), bob = Math.sin(t * 11) * .035 * run * c + (this.runner && c < .55 ? Math.abs(Math.sin(t * (6.5 + this.speed * .9))) * .07 * run : 0), tall = (.99 - .33 * c + bob) * S, cp = Math.cos(pitch), sp = Math.sin(pitch), sway = Math.sin(t * .8) * .035 * (1 - c);
     const y = u.clone().multiplyScalar(cp).addScaledVector(f, sp).addScaledVector(r, sway + Math.sin(t * 5.5) * .07 * run).normalize(), z = f.clone().multiplyScalar(cp).addScaledVector(u, -sp);
     const hips = this.pos.clone().addScaledVector(u, tall).addScaledVector(f, -.34 * c * S), b = this.b;
     this.root.position.set(0, 0, 0); this.root.updateMatrixWorld(); b.hips.position.copy(hips).divideScalar(S); b.hips.updateMatrixWorld(true); setWorld(b.hips, frame(y, z));
@@ -132,10 +144,10 @@ export class Monster {
       const stride = .16 + .1 * this.speed, dur = clamp(.34 - this.speed * .045, .1, .3), mate = this.limbs[(i + 1) % 4], mate2 = this.limbs[(i + 3) % 4];
       if (!l.sw && l.p.distanceTo(o) > stride && !(mate.sw || mate2.sw)) { l.sw = 1e-4; l.a = l.p.clone(); } 
       let foot = l.p.clone(); if (l.sw) { l.sw += dt / dur; const to = o.clone().addScaledVector(drift, dur * .75), k = Math.min(1, l.sw), e = k * k * (3 - 2 * k); foot = l.a.clone().lerp(to, e).addScaledVector(u, Math.sin(k * Math.PI) * (.1 + .1 * run)); if (l.sw >= 1) { l.sw = 0; l.p = to; } }
-      if (l.arm) { const sh = l.k.b[0].getWorldPosition(v(0, 0, 0)), hang = sh.clone().addScaledVector(u, -1.2 * S).addScaledVector(f, .14 + Math.sin(t * .9 + i) * .03).addScaledVector(r, l.s * .13), g = foot.clone().addScaledVector(u, .07); let tg = g.lerp(hang, 1 - Math.min(1, c * 1.6)); if (this.reach) tg = this.reach[i ? 1 : 0].p.clone();
-        l.k.solve(tg, u.clone().multiplyScalar(.75 * c).addScaledVector(f, -.55).addScaledVector(r, l.s * (.5 + .4 * c)), this.reach ? frame(this.reach[i ? 1 : 0].dir, this.reach[i ? 1 : 0].palm) : c > .5 ? frame(f.clone().addScaledVector(r, l.s * .25), u.clone().negate()) : frame(u.clone().negate().addScaledVector(f, .15), r.clone().multiplyScalar(-l.s))); }
+      if (l.arm) { const sh = l.k.b[0].getWorldPosition(v(0, 0, 0)), hang = sh.clone().addScaledVector(u, -1.2 * S).addScaledVector(f, .14 + Math.sin(t * .9 + i) * .03).addScaledVector(r, l.s * .13), g = foot.clone().addScaledVector(u, .07); let tg = g.lerp(hang, 1 - Math.min(1, c * 1.6)); const go = this.runner && c < .55 && (!this.reach || this.jog) ? Math.min(1, this.speed / 3.2) : 0, ph = Math.sin(t * (6.5 + this.speed * .9) + (l.s > 0 ? 0 : Math.PI)); if (go) { const pick = l.s < 0, a = sh.clone().addScaledVector(u, (-.62 + .2 * Math.max(0, ph) + (pick ? .16 : 0)) * S).addScaledVector(f, (.16 + ph * .5) * S).addScaledVector(r, l.s * (.1 - .1 * Math.max(0, ph)) * S); tg.lerp(a, go); } else if (this.reach) tg = this.reach[i ? 1 : 0].p.clone();
+        l.k.solve(tg, u.clone().multiplyScalar(.75 * c).addScaledVector(f, -.55).addScaledVector(r, l.s * (.5 + .4 * c)), go ? frame(f.clone().multiplyScalar(.8 + ph * .3).addScaledVector(u, .25 + ph * .5), r.clone().multiplyScalar(-l.s)) : this.reach ? frame(this.reach[i ? 1 : 0].dir, this.reach[i ? 1 : 0].palm) : c > .5 ? frame(f.clone().addScaledVector(r, l.s * .25), u.clone().negate()) : frame(u.clone().negate().addScaledVector(f, .15), r.clone().multiplyScalar(-l.s))); }
       else l.k.solve(foot.clone().addScaledVector(u, .075 * S), f.clone().addScaledVector(u, .5 * c).addScaledVector(r, l.s * .55 * c), null), setWorld(l.k.b[2], frame(u, f));
     });
   }
-  shade(c) { this.tint.lerp(c, .25); this.hide.color.copy(this.tint); }
+  shade(c) { this.tint.lerp(c, .25); this.hide.color.copy(this.tint); this.kit?.color.copy(this.tint); }
 }

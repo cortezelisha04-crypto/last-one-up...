@@ -23,6 +23,7 @@ export class World {
     const z0 = this.ci(Math.min(a.z, b.z, c.z)), z1 = this.ci(Math.max(a.z, b.z, c.z));
     for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) this.cells[z * this.n + x].push(id);
   }
+  grow() { this.stamp = new Int32Array(this.surf.length + 200000); }
   finish() { this.t = new Float32Array(this.t); this.stamp = new Int32Array(this.surf.length); }
 
   near(x0, x1, z0, z1, fn) {

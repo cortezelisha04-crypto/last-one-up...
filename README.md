@@ -36,3 +36,4 @@ Put your server's address in `public/config.js`.
 Monkey: "Player model for your gtag fangame" by DeltaGT, CC BY 4.0, https://sketchfab.com/3d-models/player-model-for-your-gtag-fangame-ed476879a88d4351ab53b5e1d1e403e4 (rigged and recolored)
 
 Pistol: "HandGun-Low Poly" by cyberdevz, CC BY 4.0, https://sketchfab.com/3d-models/handgun-low-poly-57dbcccd1c2d4e7f81662316dfe11e6b (slide cut free, new materials)
+Trapjaw (picky.json): made from the Pickaxe monster in the game Gilla, used with its owner's permission. "Monster_ Pickaxe Gilla", posted by Gilla AssetRipper, CC BY 4.0, https://sketchfab.com/3d-models/monster--pickaxe-gilla-f9186ea0d73f412f90aa17d8632027a9 (new skeleton, smaller texture, tinted)
