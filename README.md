@@ -8,7 +8,7 @@ The game and its online server in one. When this is running, the website IS the 
 2. Unzip this and upload everything inside the folder to the repo. `server.js` and `package.json` have to be at the top, not inside another folder.
 3. On Render: New, then Web Service, then pick the repo.
 4. Runtime: Node. Build command: `npm install`. Start command: `npm start`. Plan: Free. Then Deploy.
-5. Open the address Render gives you, like `https://last-one-up.onrender.com`. That link is the game. Open it in the Quest browser, on a phone or on a computer.
+5. Open the address Render gives you, like `https://last-one-up.onrender.com`. That link is the game. It is VR only: use the Quest app, or open the link in the Quest browser.
 
 ## Mods
 

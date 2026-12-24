@@ -3,14 +3,15 @@ import * as T from 'three';
 import { World } from './physics.js';
 import { makeTextures, seeded } from './textures.js';
 const V = T.Vector3, v = (x, y, z) => new V(x, y, z), PI = Math.PI;
-const SURF = { grass: 'grass', dirt: 'dirt', rock: 'rock', bark: 'bark', leaf: 'leaves', pine: 'leaves', plank: 'wood', plastic: 'wood', dark: 'wood', shingle: 'wood', concrete: 'rock', metal: 'metal', water: 'water' };
+const SURF = { grass: 'grass', dirt: 'dirt', rock: 'rock', bark: 'bark', leaf: 'leaves', pine: 'leaves', plank: 'wood', plastic: 'wood', dark: 'wood', shingle: 'wood', concrete: 'rock', metal: 'metal', steel: 'metal', water: 'water' };
 const smooth = (a, b, x) => { x = Math.max(0, Math.min(1, (x - a) / (b - a))); return x * x * (3 - 2 * x); };
 
 export const STUMP = v(0, 0, 33), GATE = v(0, 0, -40), LODGE = v(-22, 0, -22), TOWER = v(24, 0, -23);
 const ROAD = [[0, -44], [-1, -30], [2, -19], [2.5, -8], [2.5, 3], [5, 14], [1.5, 25], [0, 29]], ROAD2 = [[0, -26], [-9, -17], [-21.5, -14.5]];
-const FLAT = [[0, 33, 5, .5], [-22, -21, 9, 1.1], [24, -23, 4.5, 1.4], [0, -40, 5, .2], [-32, 7.5, 9, .7]];
+const FLAT = [[0, 33, 5, .5], [-22, -21, 9, 1.1], [24, -23, 4.5, 1.4], [0, -40, 5, .2], [-32, 7.5, 9, .7], [0, 39, 4.5, .35]];
 const CAVE = [[-25.5, 13], [-29, 14.2], [-33, 13.4], [-35.6, 10], [-35.4, 6], [-33, 2.6], [-29, 1.6], [-25.5, 2.6]];
 const HALF = 48;
+const yard = (x, z) => Math.max(Math.abs(x) - 2.3, Math.abs(z - 39.2) - 2.5, 0);      // the bank is dug out round the steel box
 
 function segDist(p, x, z) { let d = 1e9; for (let i = 1; i < p.length; i++) { const [ax, az] = p[i - 1], [bx, bz] = p[i], ux = bx - ax, uz = bz - az, t = Math.max(0, Math.min(1, ((x - ax) * ux + (z - az) * uz) / (ux * ux + uz * uz))); d = Math.min(d, Math.hypot(x - ax - ux * t, z - az - uz * t)); } return d; }
 const hash = (i, j) => { let h = Math.imul(i, 374761393) + Math.imul(j, 668265263) | 0; h = Math.imul(h ^ h >>> 13, 1274126177); return ((h ^ h >>> 16) >>> 0) / 4294967296; };
@@ -23,7 +24,7 @@ export function height(x, z) {
   const rd = Math.min(segDist(ROAD, x, z), segDist(ROAD2, x, z)); h -= .18 * (1 - smooth(.8, 2, rd));
   const c = Math.abs(z - ravine(x)); h -= (3.7 + h * .5) * (1 - smooth(1.1, 4.3, c));
   const d = Math.max(Math.abs(x), Math.abs(z)) + noise(x / 5 + 40, z / 5) * 3.5 - 1.5, notch = 1 - (1 - smooth(3.4, 5, Math.abs(x))) * smooth(-34, -37, z);
-  h += (smooth(39, 46, d) * 12 + smooth(39, 43, d) * noise(x / 3, z / 3) * 2.5) * notch;
+  h += (smooth(39, 46, d) * 12 + smooth(39, 43, d) * noise(x / 3, z / 3) * 2.5) * notch * smooth(0, 3.3, yard(x, z));
   return h;
 }
 
@@ -95,6 +96,7 @@ export function buildMap() {
       const e = 46.5, A = v(a * e, 0, b * e), C = v(c * e, 0, d * e); const put = (p, q) => { const t = p.clone(), w = q.clone(); t.y = w.y = 40; p.y = q.y = b === -1 && d === -1 ? 7 : -8; B.solid.add(q, p, t, 'rock'); B.solid.add(q, t, w, 'rock'); }; put(A, C); }
   }
 
+  const F = height(0, 33) + .5;      // floor of the vent and the mods' room
   /* the hollow stump you start in */
   { const { x: sx, z: sz } = STUMP, n = 16, y0 = height(sx, sz) - .3, top = Array.from({ length: n }, (_, i) => y0 + 3.6 + hash(i, 5) * 1.5), P = (i, r, y) => { const a = (i + .5) / n * 2 * PI; return v(sx + Math.sin(a) * r, y, sz + Math.cos(a) * r); };
     const out = (i, y) => 3.05 + .95 * Math.exp(-(y - y0) * 1.5) + (hash(i % n, 9) - .5) * .28, IN = 2.65, hole = i => i === 7 || i === 6;
@@ -105,9 +107,10 @@ export function buildMap() {
       const cap = (a, b, up) => up ? B.quad('plank', P(i, out(i, a), a), P(j, out(j, b), b), P(j, IN, b), P(i, IN, a)) : B.quad('plank', P(i, IN, a), P(j, IN, b), P(j, out(j, b), b), P(i, out(i, a), a));
       if (hole(i)) { const s = y0 + 1.05, l = y0 + 2.75; wall(y0, y0, s, s); cap(s, s, true); wall(l, l, T0, T1); cap(l, l, false);
         for (const [k, side] of [[i, i === 6], [j, i === 7]]) if (side) { const a = P(k, IN, s), b = P(k, out(k, s), s), c = P(k, out(k, l), l), d = P(k, IN, l); k === 6 ? B.quad('plank', b, a, d, c) : B.quad('plank', a, b, c, d); } }
+      else if (i === 15) { const s = F - .03, l = F + 1.23; wall(y0, y0, s, s); wall(l, l, T0, T1); cap(s, s, true); cap(l, l, false); }
       else wall(y0, y0, T0, T1);
       cap(T0, T1, true); }
-    for (let i = 0; i < 7; i++) { const a = [0.3, 1.2, 2.1, 4.2, 5, 5.8, 2.6][i], d = v(Math.sin(a), 0, Math.cos(a)), s = v(sx, y0, sz); const pt = (r, h) => { const p = s.clone().addScaledVector(d, r); p.y = height(p.x, p.z) + h; return p; }; B.tube('bark', [pt(3, .9), pt(4, .35), pt(5.2, .05), pt(6.4, -.25)], [.5, .36, .22, .08], 6); }
+    for (let i = 0; i < 7; i++) { const a = [0.78, 1.2, 2.1, 4.2, 5, 5.8, 2.6][i], d = v(Math.sin(a), 0, Math.cos(a)), s = v(sx, y0, sz); const pt = (r, h) => { const p = s.clone().addScaledVector(d, r); p.y = height(p.x, p.z) + h; return p; }; B.tube('bark', [pt(3, .9), pt(4, .35), pt(5.2, .05), pt(6.4, -.25)], [.5, .36, .22, .08], 6); }
     B.box('plank', sx, y0 + 3.5, sz, 5.4, .16, .2, { ry: .5 }); B.box('metal', sx, y0 + 3.15, sz, .03, .55, .03, { solid: false }); bulb(sx, y0 + 2.82, sz, BULB, .62, 7);
     B.box('metal', sx, y0 + 2.94, sz, .2, .04, .2, { solid: false });
     B.box('plank', sx - 1.75, y0 + .62, sz + 1.1, .9, .5, .6, { ry: -1 }); B.tube('bark', [v(sx + 1.6, y0 + .2, sz + 1.2), v(sx + 1.6, y0 + .78, sz + 1.2)], [.36, .33], 9, { cap: 'plank' });
@@ -140,9 +143,21 @@ export function buildMap() {
     // somebody's cup
     B.tube('metal', [L(-.52, .366, -.12), L(-.52, .46, -.12)], [.036, .042], 9, { solid: null }); }
 
-  /* the mods' rack, on the back wall */
-  const rack = v(STUMP.x, height(STUMP.x, STUMP.z + 2), STUMP.z + 2.3);
-  { const c = { cut: .4 }, P = (x, y, a, b, t = .05) => B.box('plank', rack.x + x, rack.y + y, rack.z + .02, a, b, t, c); P(0, .88, 1.74, .94, .06); P(-.91, .8, .1, 1.3, .09); P(.91, .78, .1, 1.26, .09); P(0, .385, 1.92, .09, .1); P(.01, 1.375, 1.96, .08, .1); }
+  /* the mods' room: a steel box dug into the bank behind the stump. the only way in is the vent */
+  const rack = v(0, F, 41.02), vent = v(0, F, 35.5), ventTris = [];
+  { const Z0 = 37.4, Z1 = 41.2, W = 1.9, H = 2.3, D = (m, x0, x1, y0, y1, z0, z1, o) => B.box(m, (x0 + x1) / 2, F + (y0 + y1) / 2, (z0 + z1) / 2, x1 - x0, y1 - y0, z1 - z0, { cut: .5, turn: false, ...o }), h = .5, t = .06, vh = 1.2;
+    D('steel', -h - t, h + t, -t, 0, 35.5, Z0); D('steel', -h - t, h + t, vh, vh + t, 35.5, Z0); for (const s of [-1, 1]) D('steel', ...(s < 0 ? [-h - t, -h] : [h, h + t]), 0, vh, 35.5, Z0);       // the vent
+    for (const z of [36.15, 36.85]) { D('steel', -h, h, 0, .014, z, z + .07); D('steel', -h, h, vh - .03, vh, z, z + .07); for (const s of [-1, 1]) D('steel', ...(s < 0 ? [-h, -h + .03] : [h - .03, h]), 0, vh, z, z + .07); }   // where the sections join
+    for (const s of [-1, 1]) D('steel', ...(s < 0 ? [-h - .15, -h] : [h, h + .15]), -.1, vh + .1, 35.42, 35.5); D('steel', -h, h, -.1, 0, 35.42, 35.5); D('steel', -h, h, vh, vh + .1, 35.42, 35.5);
+    D('steel', -W, W, -.12, 0, Z0, Z1); D('steel', -W - .08, W + .08, H, H + .1, Z0 - .08, Z1 + .08); D('steel', -W, W, 0, H, Z1, Z1 + .08); for (const s of [-1, 1]) D('steel', ...(s < 0 ? [-W - .08, -W] : [W, W + .08]), -.12, H, Z0 - .08, Z1 + .08);
+    D('steel', -W, -h, 0, H, Z0 - .08, Z0); D('steel', h, W, 0, H, Z0 - .08, Z0); D('steel', -h, h, vh, H, Z0 - .08, Z0);
+    for (let z = Z0 + .2; z < Z1; z += .42) for (const s of [-1, 1]) { D('metal', ...(s < 0 ? [-W - .14, -W - .08] : [W + .08, W + .14]), -.1, H, z, z + .2); D('steel', ...(s < 0 ? [-W, -W + .035] : [W - .035, W]), 0, H, z + .1, z + .22); }                         // pressed steel sides
+    for (const x of [-1.6, 1.6]) for (const z of [Z0 + .2, Z1 - .3]) D('concrete', x - .2, x + .2, -.9, -.12, z - .2, z + .2); B.lump('rock', v(2.5, F - .3, 38), .6, .5, .7, 611); B.lump('rock', v(-2.7, F - .3, 40), .8, .6, .7, 612); B.lump('rock', v(-1.2, F - .35, 36.7), .4, .3, .45, 613);
+    // what they keep in there
+    D('plank', -1.86, -1.4, .4, .46, 38.1, 40.2, { cut: .4 }); for (const z of [38.2, 40.02]) D('plank', -1.8, -1.46, 0, .4, z, z + .08); B.box('plank', 1.5, F + .24, 38.0, .6, .48, .5, { ry: .12 }); B.box('plank', 1.46, F + .62, 38.02, .42, .28, .4, { ry: -.3 }); B.tube('metal', [v(1.6, F, 38.75), v(1.6, F + .42, 38.75)], [.15, .15], 9);
+    B.box('steel', 0, F + H - .03, 39.3, .3, .06, .16, { solid: false }); bulb(0, F + H - .16, 39.3, BULB, .72, 7, .07); B.lamp(0, F + .95, 36.4, BULB, .1, 2.4);
+    const c = { cut: .4 }, P = (x, y, a, b, k = .05) => B.box('plank', rack.x + x, rack.y + y, rack.z + .02, a, b, k, c); P(0, .88, 1.74, .94, .06); P(-.91, .69, .1, 1.38, .09); P(.91, .69, .1, 1.38, .09); P(0, .385, 1.92, .09, .1); P(.01, 1.375, 1.96, .08, .1);
+    const n0 = B.solid.surf.length, q = [v(h, F, 35.52), v(-h, F, 35.52), v(-h, F + vh, 35.52), v(h, F + vh, 35.52)]; B.solid.add(q[0], q[1], q[2], 'metal'); B.solid.add(q[0], q[2], q[3], 'metal'); for (let i = n0; i < B.solid.surf.length; i++) ventTris.push(i); }
 
   /* lodge */
   { const { x: X, z: Z } = LODGE, F = height(X, Z) + .32, W = 5, D = 4, Hh = 2.8; const w = (x, y, z, sx, sy, sz, o) => B.box('plank', X + x, F + y, Z + z, sx, sy, sz, o);
@@ -200,7 +215,7 @@ export function buildMap() {
   /* bridge, logs, rocks */
   { const X = 2.5, a = ravine(X) - 5.2, b = ravine(X) + 5.2, y = Math.min(height(X, a), height(X, b)) + .12; for (const s of [-.8, .8]) B.box('bark', X + s, y - .2, (a + b) / 2, .22, .24, b - a, { turn: false }); for (let z = a + .2, i = 0; z < b; z += .4, i++) if (![9, 10, 15].includes(i)) B.box('plank', X + (hash(i, 2) - .5) * .12, y, z, 2.1, .08, .34, { ry: (hash(i, 1) - .5) * .08 }); for (const s of [-1.05, 1.05]) for (let i = 0; i < 4; i++) B.box('plank', X + s, y + .4, a + .5 + i * (b - a - 1) / 3, .12, 1.1, .12, { rz: (hash(i, s * 9 | 0) - .5) * .15 }); B.box('plank', X - 1.05, y + .85, (a + b) / 2, .08, .1, b - a - .8); }
   for (const [x, r, k] of [[-13, .45, .5], [19, .5, -.6], [-31, .4, .3]]) { const z0 = ravine(x) - 5.5, z1 = ravine(x) + 5.5; B.tube('bark', [v(x - k * 2, height(x - k * 2, z0) + r * .5, z0), v(x, (height(x - k * 2, z0) + height(x + k * 2, z1)) / 2 + r * .5, (z0 + z1) / 2), v(x + k * 2, height(x + k * 2, z1) + r * .6, z1)], [r * 1.1, r, r * .8], 9, { cap: 'plank', lump: .12 }); }
-  for (let i = 0; i < 34; i++) { const x = (rnd() * 2 - 1) * 40, z = i % 3 ? (rnd() * 2 - 1) * 40 : ravine(x) + (rnd() - .5) * 5; if (segDist(ROAD, x, z) < 2.4 || segDist(ROAD2, x, z) < 2.4 || segDist(CAVE, x, z) < 4 || Math.hypot(x, z - 33) < 7 || (Math.abs(x + 22) < 7 && Math.abs(z + 21) < 8)) continue; const r = .35 + rnd() * rnd() * 1.5; B.lump('rock', v(x, height(x, z) + r * .2, z), r, r * .75, r * 1.1, i + 200, { rough: .35 }); }
+  for (let i = 0; i < 34; i++) { const x = (rnd() * 2 - 1) * 40, z = i % 3 ? (rnd() * 2 - 1) * 40 : ravine(x) + (rnd() - .5) * 5; if (segDist(ROAD, x, z) < 2.4 || segDist(ROAD2, x, z) < 2.4 || segDist(CAVE, x, z) < 4 || Math.hypot(x, z - 33) < 7 || (Math.abs(x + 22) < 7 && Math.abs(z + 21) < 8)) continue; const r = .35 + rnd() * rnd() * 1.5; if (yard(x, z) < 1.2) continue; B.lump('rock', v(x, height(x, z) + r * .2, z), r, r * .75, r * 1.1, i + 200, { rough: .35 }); }
 
   /* cave: a tunnel under a heap of rock */
   { const pts = []; const cv = new T.CatmullRomCurve3(CAVE.map(([x, z]) => v(x, 0, z))); for (let i = 0; i <= 20; i++) pts.push(cv.getPoint(i / 20)); const seg = 8, ring = (i, r, lift, o) => { const p = pts[i], t = cv.getTangent(i / 20), s = v(t.z, 0, -t.x), g = height(p.x, p.z); return Array.from({ length: seg + 1 }, (_, k) => { const a = k / seg * PI, q = r * (1 + (hash(i * 11 + k, o) - .5) * .26); return v(p.x + s.x * Math.cos(a) * q, g - .3 + Math.sin(a) * q * 1.02 + (k && k < seg ? lift : o === 2 ? -4 : -1.6), p.z + s.z * Math.cos(a) * q); }); };
@@ -219,10 +234,10 @@ export function buildMap() {
   for (const [x, z, on] of [[4.2, 26.5, 1], [7.4, 12.5, 0], [.3, 4.6, 1], [4.6, -13, 0], [-3.2, -29, 1]]) { const y = height(x, z); B.tube('metal', [v(x, y - .3, z), v(x, y + 3.5, z)], [.075, .055], 6); B.box('metal', x - .35, y + 3.5, z, .8, .06, .06); B.box('metal', x - .7, y + 3.42, z, .34, .1, .24); if (on) bulb(x - .7, y + 3.32, z, SODIUM, .95, 12, .11); }
 
   /* grass clumps */
-  for (let i = 0; i < 1500; i++) { const x = (rnd() * 2 - 1) * 40, z = (rnd() * 2 - 1) * 40; if (segDist(ROAD, x, z) < 1.7 || segDist(ROAD2, x, z) < 1.7 || Math.abs(z - ravine(x)) < 2.4 || Math.hypot(x, z - 33) < 4 || segDist(CAVE, x, z) < 3 || (Math.abs(x + 22) < 5.3 && z > -26.3 && z < -15.4) || noise(x / 6, z / 6) < .32) continue; const y = height(x, z) - .04, a = rnd() * PI, h = .3 + rnd() * .38, w = h * .62; for (const b of [a, a + PI / 2]) { const c = Math.cos(b) * w, s = Math.sin(b) * w, up = v(0, 1, 0), P = [v(x - c, y, z - s), v(x + c, y, z + s), v(x + c, y + h, z + s), v(x - c, y + h, z - s)]; B.tri('tuft', P[0], P[1], P[2], [0, 0], [1, 0], [1, 1], up, up, up); B.tri('tuft', P[0], P[2], P[3], [0, 0], [1, 1], [0, 1], up, up, up); } }
+  for (let i = 0; i < 1500; i++) { const x = (rnd() * 2 - 1) * 40, z = (rnd() * 2 - 1) * 40; if (segDist(ROAD, x, z) < 1.7 || segDist(ROAD2, x, z) < 1.7 || Math.abs(z - ravine(x)) < 2.4 || Math.hypot(x, z - 33) < 4 || segDist(CAVE, x, z) < 3 || (Math.abs(x + 22) < 5.3 && z > -26.3 && z < -15.4) || noise(x / 6, z / 6) < .32) continue; const y = height(x, z) - .04, a = rnd() * PI, h = .3 + rnd() * .38, w = h * .62; if (yard(x, z) < .4) continue; for (const b of [a, a + PI / 2]) { const c = Math.cos(b) * w, s = Math.sin(b) * w, up = v(0, 1, 0), P = [v(x - c, y, z - s), v(x + c, y, z + s), v(x + c, y + h, z + s), v(x - c, y + h, z - s)]; B.tri('tuft', P[0], P[1], P[2], [0, 0], [1, 0], [1, 1], up, up, up); B.tri('tuft', P[0], P[2], P[3], [0, 0], [1, 1], [0, 1], up, up, up); } }
 
   B.solid.finish(); B.shade.finish();
-  return { B, glow, fuses, g0, gateTris, desk, rack };
+  return { B, glow, fuses, g0, gateTris, desk, rack, vent, ventTris };
 }
 
 /* ---- light: moon, sky and lamps, worked out once per vertex ---- */

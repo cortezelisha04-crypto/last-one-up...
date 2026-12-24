@@ -37,6 +37,7 @@ put('/.well-known/assetlinks.json', 'application/json', JSON.stringify([{ relati
   const list = [...files.keys()].filter(f => !f.startsWith('/.well-known')), ver = crypto.createHash('sha1').update(list.map(f => files.get(f).tag).join()).digest('hex').slice(0, 10);
   put('/sw.js', 'text/javascript; charset=utf-8', `const V='luo-${ver}',L=${JSON.stringify(list)};
 self.addEventListener('install',e=>e.waitUntil(caches.open(V).then(c=>c.addAll(L.map(u=>new Request(u,{cache:'reload'}))))));
+self.addEventListener('message',e=>{if(e.data==='go')self.skipWaiting()});
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x!==V).map(x=>caches.delete(x))))));
 self.addEventListener('fetch',e=>{const u=new URL(e.request.url);if(e.request.method!=='GET'||u.origin!==location.origin)return;const p=u.pathname==='/'?'/index.html':u.pathname;if(!L.includes(p))return;e.respondWith(caches.open(V).then(c=>c.match(p)).then(r=>r||fetch(e.request)))});`); }
 const server = http.createServer((q, r) => {

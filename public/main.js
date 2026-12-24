@@ -8,13 +8,14 @@ import { Net, cleanName, cleanColor } from './net.js';
 import { Computer } from './computer.js';
 import { write } from './font.js';
 import { Voice } from './voice.js';
-import { EVENTS, Rack, dress, carryHammer } from './mods.js';
+import { EVENTS, Rack, Vent, dress, carryHammer } from './mods.js';
 import { Monster } from './monster.js';
 import { startSound, step as footstep } from './sound.js';
 const V = T.Vector3, Q = T.Quaternion, v = (x, y, z) => new V(x, y, z), $ = i => document.getElementById(i), clamp = (x, a, b) => Math.max(a, Math.min(b, x)), UP = v(0, 1, 0);
 
 /* ---- setup ---- */
 const renderer = new T.WebGLRenderer({ canvas: $('view'), antialias: true, powerPreference: 'high-performance' });
+const FLAT = location.hostname === 'localhost';      // a screen and a mouse are only for testing it
 /* opened as the installed Quest app: go straight into the headset, under the night sky, while the rest loads */
 const APP = new URLSearchParams(location.search).has('app'); let appXR = null;
 renderer.setPixelRatio(Math.min(1.5, devicePixelRatio)); renderer.xr.enabled = true; renderer.xr.setReferenceSpaceType('local-floor'); renderer.xr.setFoveation(1);
@@ -33,13 +34,15 @@ const moon = (() => { const c = document.createElement('canvas'); c.width = c.he
 
 /* controllers: listening before any headset session starts, or the first ones to connect are missed */
 let squeeze = false; const grips = [0, 1].map(i => { const g = renderer.xr.getControllerGrip(i); g.addEventListener('connected', e => { g.userData.side = e.data.handedness === 'right' ? 1 : e.data.handedness === 'left' ? 0 : -1; g.userData.src = e.data; }); g.addEventListener('disconnected', () => { g.userData.src = null; }); rig.add(g); const c = renderer.xr.getController(i); c.addEventListener('selectstart', () => squeeze = true); c.addEventListener('selectend', () => squeeze = false); return g; });
-if (APP && navigator.xr) appXR = navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor', 'bounded-floor'] }).then(async s => { let over = false; s.addEventListener('end', () => over = true); await renderer.xr.setSession(s); renderer.setAnimationLoop(() => renderer.render(scene, camera)); return { s, over: () => over }; }).catch(() => null);
+let loop = () => renderer.render(scene, camera);      // the one loop there is. it only ever swaps what it calls, so a slow headset can not put the loading one back
+if (APP) renderer.setAnimationLoop((...a) => loop(...a));
+if (APP && navigator.xr) appXR = navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor', 'bounded-floor'] }).then(async s => { let over = false; s.addEventListener('end', () => over = true); rig.position.set(STUMP.x + .3, height(0, 33), STUMP.z + .9); rig.rotation.y = Math.PI; await renderer.xr.setSession(s); return { s, over: () => over }; }).catch(() => null);
 
 /* ---- load ---- */
 const say = t => { $('play').textContent = t; };
 const glb = new GLTFLoader(), noCredit = () => null, bytes = t => Uint8Array.from(atob(t), c => c.charCodeAt(0)), model = f => fetch(f).then(r => r.json()).then(j => glb.parseAsync(bytes(j.glb).buffer, ''));
 const [apeG, monG, saved] = await Promise.all([model('./ape.json'), model('./monster.json'), new URLSearchParams(location.search).has('bake') ? null : fetch('./light.json').then(r => r.json()).then(j => bytes(j.rgb)).catch(noCredit)]);
-const { B, glow, fuses: fuseAt, g0, gateTris, desk, rack: rackAt } = buildMap(), world = B.solid;
+const { B, glow, fuses: fuseAt, g0, gateTris, desk, rack: rackAt, vent: ventAt, ventTris } = buildMap(), world = B.solid;
 const baked = await bake(B, p => say('Loading ' + Math.round(p * 100) + '%'), saved);
 const map = meshes(B, day, spot); scene.add(map.group);
 
@@ -66,6 +69,7 @@ for (const p of slots) { const m = new T.Mesh(new T.BoxGeometry(.13, .4, .03), n
 function gateSolid(on) { gateTris.forEach((i, n) => [1, 4, 7].forEach((k, j) => { world.t[i * 12 + k] = tris0[n][j] + (on ? 0 : 500); })); }
 
 /* ---- you ---- */
+const tris1 = ventTris.map(i => [1, 4, 7].map(k => world.t[i * 12 + k])); let ventOpen = false; function ventSolid(on) { ventTris.forEach((i, n) => [1, 4, 7].forEach((k, j) => { world.t[i * 12 + k] = tris1[n][j] + (on ? 0 : 500); })); }
 const me = new Gorilla(world), SPAWN = v(STUMP.x + .3, height(0, 33) + 1.1, STUMP.z + .9);
 let mode = 'title', yaw = Math.PI, pitch = -.05, noise = 0, scare = 0, open = 0, powered = false, isDay = false, dayK = 0, fadeTo = 0, fade = 0, after = null, coyote = 0;
 const keys = {}, stick = { x: 0, y: 0, id: null }, touch = matchMedia('(pointer:coarse)').matches;
@@ -87,7 +91,7 @@ function setFuse(f, at, who = '', p = null) {
 const mine = (f, at, p) => { f.s++; setFuse(f, at, net.me, p); };
 function fresh(next = round[0] + 1) { round = [next, false]; hide(); fuses.forEach(f => { f.s = 0; setFuse(f, 'home'); }); powered = false; open = 0; gate.position.y = g0; gateSolid(true); gateLamp.material.color.set(0x1c1512); spot.value.w = 0; isDay = false; dayK = 0; monster.reset(); }
 function spawn() { if (!vrLive()) me.headLocal.set(0, 0, 0); me.teleport(SPAWN); me.lost = false; gait.forEach(g => g.p = null); yaw = Math.PI; if (vrLive()) { vrYaw = Math.PI - headYawLocal(); readVR(); me.teleport(SPAWN); } pitch = 0; noise = 0; }
-const safe = h => Math.hypot(h.x - STUMP.x, h.z - STUMP.z) < 2.9;
+const safe = h => Math.hypot(h.x - STUMP.x, h.z - STUMP.z) < 2.9 || Math.abs(h.x) < 2 && h.z > 35 && h.z < 41.4;
 
 /* ---- VR ---- */
 let vrYaw = 0, snapped = false;
@@ -100,8 +104,9 @@ function readVR() {
   for (const g of grips) { const s = g.userData.side; if (!g.userData.src || s < 0 || s === undefined || !g.visible) continue; handsVR[s] = { q: ry.clone().multiply(g.quaternion), src: g.userData.src }; me.handLocal[s].copy(g.position).applyQuaternion(ry); }
   if (!handsVR[0] !== !handsVR[1]) { const m = handsVR[0] ? 1 : 0; me.handLocal[m].copy(me.headLocal).add(v(0, -.5, 0)); }
 }
-$('vr').onclick = async () => { startSound(); try { const s = await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor', 'bounded-floor'] }); s.addEventListener('end', () => { toMenu(); resize(); }); await renderer.xr.setSession(s); begin(); } catch (e) { $('keys').textContent = 'The headset did not start: ' + e.message; } };
-navigator.xr?.isSessionSupported?.('immersive-vr').then(ok => { $('vr').hidden = !ok; if (ok) $('keys').textContent = 'Headset: push off things with your hands, right stick turns. ' + $('keys').textContent; }).catch(noCredit);
+$('vr').onclick = async () => { startSound(); try { const s = await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor', 'bounded-floor'] }); s.addEventListener('end', () => { toMenu(); resize(); }); await renderer.xr.setSession(s); if (mode === 'title') begin(); } catch (e) { $('keys').textContent = 'The headset did not start: ' + e.message; } };
+const flatNote = () => { $('keys').textContent = 'This one is VR only. Open it on your headset.'; };
+navigator.xr?.isSessionSupported ? navigator.xr.isSessionSupported('immersive-vr').then(ok => { $('vr').hidden = !ok; if (ok) $('keys').textContent = 'Push off things with your hands to move. Right stick turns.'; else flatNote(); }).catch(flatNote) : flatNote();
 
 /* ---- screen controls ---- */
 if (touch) $('keys').textContent = 'Left thumb walks, drag to look. Hold Jump against anything to climb.';
@@ -115,7 +120,7 @@ const BLOOD = new T.Color(0x3a0b07), ICE = new T.Color(.42, .72, .95); let redK 
 const live = () => { const t = performance.now(), o = {}; for (const k in until) if (until[k] > t) o[k] = until[k] - t; return o; };
 function modDo(id) { if (!net.isMod) { pc.page = 'mod'; pc.typed = ''; pc.draw(); return; } if (id === 1 || id === 2) hammer = hammer === id ? 0 : id; else if (id === 'badge') store('badge', badge = !badge); else if (id === 'pardon') net.api.pardon(); else if (net.room) net.api.event(id, !live()[id]); pc.draw(); }
 function modTo(what, id) { const p = pals.get(id); if (!net.isMod || !p) return; if (what === 'go') { me.teleport(p.head.clone().add(v(Math.sin(p.yaw + 2.6) * .7, .15, Math.cos(p.yaw + 2.6) * .7))); gait.forEach(g => g.p = null); } else if (what === 'here') net.api.event('bring', true, id); else net.api.strike(id, what === 'ban'); }
-const rack = new Rack(rackAt, map.tex, (p, n) => new T.Color(...lightAt(B, p.x, p.y, p.z, n.x, n.y, n.z, [0, 0, 0], false)).multiplyScalar(1.35), modDo); scene.add(rack.g);
+const rack = new Rack(rackAt, map.tex, (p, n) => new T.Color(...lightAt(B, p.x, p.y, p.z, n.x, n.y, n.z, [0, 0, 0], false)).multiplyScalar(1.35), modDo), vent = new Vent(ventAt, map.tex, (p, n) => new T.Color(...lightAt(B, p.x, p.y, p.z, n.x, n.y, n.z, [0, 0, 0], false))); scene.add(rack.g, vent.g);
 net.onNews = m => {
   if (m.t === 'bonk') { const p = pals.get(m.id), by = m.by === net.me ? me.head() : pals.get(m.by)?.head; if (p) p.bonk = { from: by?.clone() || p.head.clone().add(v(0, 0, 1)) }; }
   else if (m.t === 'kicked') { for (const k in until) delete until[k]; hammer = 0; if (mode === 'play') { fadeTo = 1; after = { t: .8, go: () => { fresh(); spawn(); fadeTo = 0; } }; } else fresh(); }
@@ -132,7 +137,7 @@ function clickRack(x, y) { if (me.head().distanceTo(rackAt) > 2.6) return false;
 
 let started = false, prev = null;
 function begin() { $('menu').hidden = true; if (touch && !vrLive()) $('touch').style.display = 'block'; if (!started || vrLive()) { fresh(); mode = 'play'; spawn(); started = true; fade = 1; fadeTo = 0; if (!net.room && net.status === 'out') { const q = new URLSearchParams(location.search).get('room'), r = store('room'); if (q) net.join(q); else if (r) net.join(r.code ?? r, true, r.pub); } } else mode = 'play'; }
-function toMenu() { mode = 'title'; $('menu').hidden = false; $('touch').style.display = 'none'; for (const k in keys) keys[k] = false; if (started) say('Keep going'); }
+function toMenu() { mode = 'title'; $('menu').hidden = false; $('touch').style.display = 'none'; for (const k in keys) keys[k] = false; }
 const lock = () => { if (touch) return; try { $('view').requestPointerLock()?.catch?.(noCredit); } catch (e) { } };
 $('play').onclick = () => { startSound(); begin(); lock(); }; $('back').onclick = toMenu;
 let typing = false; addEventListener('keydown', e => { if (mode === 'title') return; if (typing && !e.ctrlKey && !e.metaKey) { const k = e.key === 'Enter' ? 'enter' : e.key === 'Backspace' ? 'del' : /^[a-z0-9]$/i.test(e.key) ? e.key.toUpperCase() : null; if (k) { e.preventDefault(); if (!e.repeat || k === 'del') pc.key(k); if (k === 'enter') typing = false; return; } if (e.code.startsWith('Arrow') || e.code === 'Space') typing = false; } keys[e.code] = true; if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault(); if (e.code === 'Escape') toMenu(); }); addEventListener('keyup', e => keys[e.code] = false); addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
@@ -236,7 +241,7 @@ function frame(_, xf) {
   tick(Math.min(.05, clock.getDelta())); renderer.render(scene, camera);
 }
 function tick(dt) {
-  const vr = vrLive(); if (after && (after.t -= dt) < 0) { const g = after.go; after = null; g(); }
+  const vr = vrLive(); if (vr && mode === 'title') begin(); if (after && (after.t -= dt) < 0) { const g = after.go; after = null; g(); }
   fade += clamp(fadeTo - fade, -dt * 1.4, dt * 1.4); veil.material.opacity = fade; veil.visible = fade > .002; $('dark').style.opacity = vr ? 0 : fade;
   if (mode === 'title' && !vr) {
     rig.position.set(0, 0, 0); rig.rotation.y = 0; camera.position.copy(TITLE.cam); if (innerWidth < innerHeight) camera.position.z += .7; camera.lookAt(TITLE.at); if (innerWidth > innerHeight) camera.rotateY(.16); fade = fadeTo = 0; const t = performance.now() / 1000, p = TITLE.ape, look = camera.position.clone().sub(p), y = Math.atan2(look.x, look.z) + .35;
@@ -261,7 +266,7 @@ function tick(dt) {
   const hands = [0, 1].map(i => { const s = i ? 1 : -1; if (tracked) { const k = handsVR[i], n = me.hit[i]; if (!k) return { p: h.clone().addScaledVector(r, s * .3).add(v(0, -.5, 0)), dir: v(0, -1, 0).addScaledVector(f, .3), palm: r.clone().multiplyScalar(-s) }; const dir = v(0, 0, -1).applyQuaternion(k.q), palm = v(-s, 0, 0).applyQuaternion(k.q); if (me.was[i] && n) { palm.copy(n).negate(); dir.addScaledVector(n, -dir.dot(n)); if (dir.lengthSq() < .05) dir.copy(up).addScaledVector(n, -up.dot(n)); dir.normalize(); } const bt = k.src.gamepad?.buttons || []; return { p: me.last[i].clone(), dir, palm, curl: me.was[i] ? .05 : Math.max(bt[0]?.value || 0, bt[1]?.value || 0, .14) }; }
     const g = gait[i], n = g.n, dir = (Math.abs(n.y) < .6 ? UP.clone() : f.clone().addScaledVector(r, s * .15)); dir.addScaledVector(n, -dir.dot(n)).normalize(); return { p: (g.p || h.clone().add(v(0, -.5, 0))).clone().addScaledVector(n, .035), dir, palm: n.clone().negate(), curl: g.free ? .3 : g.sw ? .55 : me.wall && !me.grounded ? .3 : .05 }; });
   if (!net.isMod) hammer = 0; if (hammer && !tracked) { if (swing && (swing += dt / .42) >= 1) swing = 0; const s = swing, a = s ? s < .3 ? .9 + s * 2.2 : 1.56 - (s - .3) * 3.6 : .95; hands[1] = { p: h.clone().addScaledVector(f, .4 + (s > .3 ? .12 : 0)).addScaledVector(r, .24).addScaledVector(UP, -.24 + (s && s < .5 ? .1 : 0)), dir: f.clone().multiplyScalar(.8).addScaledVector(r, -.2).normalize(), palm: r.clone().negate(), shaft: f.clone().multiplyScalar(Math.cos(a)).addScaledVector(UP, Math.sin(a)), curl: .95 }; } else if (hammer) hands[1].curl = .95;
-  ape.root.visible = mode !== 'scare'; ape.firstPerson(true); dress(ape, map.tex, hammer, badge && net.isMod); ape.pose(dt, h, by, null, hands, me.vel, .1); tipWas.copy(tip); carryHammer(ape, hands[1], tip); swingAt(h, lookD, tracked, dt); rack.tick(net.isMod, hammer, badge, live(), dt); if (tracked && h.distanceTo(rackAt) < 2) for (const i of [0, 1]) if (rack.touch(i, me.last[i])) handsVR[i]?.src.gamepad?.hapticActuators?.[0]?.pulse?.(.5, 25);
+  ape.root.visible = mode !== 'scare'; ape.firstPerson(true); dress(ape, map.tex, hammer, badge && net.isMod); ape.pose(dt, h, by, null, hands, me.vel, .1); tipWas.copy(tip); carryHammer(ape, hands[1], tip); swingAt(h, lookD, tracked, dt); rack.tick(net.isMod, hammer, badge, live(), dt); { const o = vent.tick(net.isMod, h, dt); if (o !== ventOpen) ventSolid(!(ventOpen = o)); } if (tracked && h.distanceTo(rackAt) < 2) for (const i of [0, 1]) if (rack.touch(i, me.last[i])) handsVR[i]?.src.gamepad?.hapticActuators?.[0]?.pulse?.(.5, 25);
   for (let i = flying.length; i--;) { const k = flying[i]; k.t += dt; k.vel.y -= 9.8 * dt; k.ape.root.position.addScaledVector(k.vel, dt); k.ape.root.rotateX(-dt * 9); if (k.t > 2) { scene.remove(k.ape.root); flying.splice(i, 1); } }
   { const lq = new Q().setFromRotationMatrix(new T.Matrix4().makeBasis(v(1, 0, 0).applyQuaternion(q).negate(), up, lookD)); online(dt, lq, q, by, hands); pc.tick(dt); if (typing && !pc.near(h)) typing = false; if (tracked && pc.near(h)) for (const i of [0, 1]) { const k = handsVR[i]; if (k && pc.poke(i, me.pos.clone().add(me.handLocal[i]).add(v(0, 0, -.1).applyQuaternion(k.q)))) k.src.gamepad?.hapticActuators?.[0]?.pulse?.(.5, 25); } $('dot').hidden = vr || touch || mode !== 'play' || !(pc.near(h) || h.distanceTo(rackAt) < 2.4); }
   if (mode === 'play') {
@@ -273,8 +278,9 @@ function tick(dt) {
   { const k = dayK; day.value.set(.52 * k, .43 * k, .37 * k, day.value.w); scene.fog.color.copy(NIGHT).lerp(DAWN, k); scene.fog.density = .037 - .017 * k + .03 * darkK; day.value.x += .07 * redK; scene.fog.color.lerp(BLOOD, redK * .8).multiplyScalar(1 - .75 * darkK); dome.material.uniforms.lo.value.copy(scene.fog.color); dome.material.uniforms.hi.value.set(0x05090d).lerp(new T.Color(0x5f7f92), k); stars.material.opacity = 1 - k; moon.material.opacity = 1 - k * .6; moon.material.color.setRGB(1, 1 - .82 * redK, 1 - .88 * redK).multiplyScalar(1 - .85 * darkK); stars.material.opacity *= 1 - Math.max(darkK, redK * .7); if (darkK > .01 || redK > .01) dome.material.uniforms.hi.value.multiplyScalar(1 - .8 * darkK).lerp(BLOOD, redK * .3); sky.position.copy(h); }
 }
 let titleKeep = null; const titleMon = monster;
-$('play').disabled = $('vr').disabled = false; say('Play');
-renderer.setAnimationLoop(frame);
-if (appXR) appXR.then(x => { if (!x || x.over()) return; startSound(); x.s.addEventListener('end', () => { toMenu(); resize(); }); x.s.addEventListener('selectstart', startSound); begin(); });
-if (!window.claude && navigator.serviceWorker && location.protocol === 'https:') navigator.serviceWorker.register('./sw.js').catch(noCredit);
-if (location.hostname === 'localhost') window.dev = { day, sun, dome, moon, stars, apeBase, rack, modDo, doSwing, live, get hammer() { return hammer; }, voice, startSound, map, net, pals, pc, nextRound, fresh, clickPC, T, grips, footstep, B, me, monster, ape, scene, camera, renderer, tick, baked, fuses, keys, height, begin, look: (y, p) => { yaw = y; pitch = p; }, get mode() { return mode; }, caught, stop() { renderer.setAnimationLoop(null); }, draw() { renderer.render(scene, camera); }, state: () => ({ mode, open, powered, isDay, fade, noise, after: !!after, rig: rig.position.toArray() }), setMode(m) { mode = m; } };
+$('play').disabled = $('vr').disabled = false; if (FLAT) say('Play'); else $('play').hidden = true;
+let told = 0; loop = (...a) => { try { frame(...a); } catch (e) { if (told++ < 5) console.error(e); renderer.render(scene, camera); } }; renderer.setAnimationLoop((...a) => loop(...a));
+if (appXR) appXR.then(x => { if (!x || x.over()) return; startSound(); x.s.addEventListener('end', () => { toMenu(); resize(); }); x.s.addEventListener('selectstart', startSound); if (mode === 'title') begin(); });
+if (APP) document.addEventListener('visibilitychange', () => { if (!document.hidden && !vrLive() && mode === 'title') $('vr').onclick(); });
+if (!window.claude && navigator.serviceWorker && location.protocol === 'https:') navigator.serviceWorker.register('./sw.js').then(r => { const go = w => w?.postMessage('go'); go(r.waiting); r.addEventListener('updatefound', () => { const w = r.installing; w?.addEventListener('statechange', () => { if (w.state === 'installed') go(w); }); }); r.update?.(); }).catch(noCredit);      // by now everything this page needs is in, so the next open can be the new build
+if (location.hostname === 'localhost') window.dev = { vent, get ventOpen() { return ventOpen; }, day, sun, dome, moon, stars, apeBase, rack, modDo, doSwing, live, get hammer() { return hammer; }, voice, startSound, map, net, pals, pc, nextRound, fresh, clickPC, T, grips, footstep, B, me, monster, ape, scene, camera, renderer, tick, baked, fuses, keys, height, begin, look: (y, p) => { yaw = y; pitch = p; }, get mode() { return mode; }, caught, stop() { renderer.setAnimationLoop(null); }, draw() { renderer.render(scene, camera); }, state: () => ({ mode, open, powered, isDay, fade, noise, after: !!after, rig: rig.position.toArray() }), setMode(m) { mode = m; } };
