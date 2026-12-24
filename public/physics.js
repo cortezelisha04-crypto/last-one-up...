@@ -150,6 +150,7 @@ function closest(t, o, x, y, z) {
 ------------------------------------------------------------------- */
 const MAX_ARM = 1.5, UNSTICK = 1, VEL_LIMIT = .4, MAX_JUMP = 6.5, JUMP_MULT = 1.1, HAND_R = .05, SLIDE = .03, PREC = .995, HISTORY = 8;
 export const HEAD_R = .15, G = 9.8;
+export const TALL = [[0, HEAD_R], [-.35, .19], [-.86, .19]];        // the monster's body, when a player is in it
 const HANG = [[.0, HEAD_R], [-.14, .15], [-.34, .15]];   // head, then the body capsule under it
 
 export class Gorilla {
@@ -158,7 +159,7 @@ export class Gorilla {
     this.headLocal = new V(0, 1, 0); this.handLocal = [new V(), new V()];
     this.last = [new V(), new V()]; this.lastHead = new V(); this.lastPos = new V();
     this.was = [false, false]; this.hit = [null, null]; this.hist = []; this.avg = new V(); this.hi = 0;
-    this.arm = MAX_ARM; this.mult = JUMP_MULT; this.max = MAX_JUMP;      // the mods can turn these up
+    this.hang = HANG; this.arm = MAX_ARM; this.mult = JUMP_MULT; this.max = MAX_JUMP;      // the mods can turn these up
     this.g = G; this.grounded = false; this.contacts = []; this.onTouch = () => {};
   }
   head(o = new V()) { return o.copy(this.pos).add(this.headLocal); }
@@ -234,7 +235,7 @@ export class Gorilla {
     this.grounded = false; this.contacts.length = 0;
     for (let s = 0; s < n; s++) {
       this.pos.addScaledVector(this.vel, dt / n);
-      for (const [y, r] of HANG) {
+      for (const [y, r] of this.hang) {
         const c = this.head(); c.y += y; const b = c.clone();
         this.w.push(c, r, (x, yy, z, surf) => {
           const d = this.vel.x * x + this.vel.y * yy + this.vel.z * z;

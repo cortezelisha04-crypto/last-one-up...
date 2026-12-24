@@ -37,6 +37,13 @@ export function startSound() {
   ctx = new A(); out = ctx.createGain(); out.gain.value = .75; out.connect(ctx.destination);
   for (const k in MATS) bank[k] = Array.from({ length: 5 }, () => make(MATS[k]));
 }
+// a pistol going off: the crack, the thump in your chest, the woods answering, then the slide coming home
+let shots = null;
+function makeShot(k) { const sr = ctx.sampleRate, n = Math.floor(sr * 1.5), b = ctx.createBuffer(1, n, sr), d = b.getChannelData(0); let l1 = 0, l2 = 0, l3 = 0, ph = 0; const taps = [.09, .17, .29, .46, .7].map(t => [t * rnd(.9, 1.1), rnd(.5, 1)]);
+  for (let i = 0; i < n; i++) { const t = i / sr, w = rnd(-1, 1), at = Math.min(1, t / .0006); l1 += (w - l1) * .55; l2 += (w - l2) * .13; l3 += (w - l3) * .035; ph += 2 * Math.PI * (52 + 120 * Math.exp(-t / .018)) / sr; let x = at * ((w * .55 + l1 * .7) * Math.exp(-t / .011) * 1.5 + l2 * 2.6 * Math.exp(-t / .045) + Math.sin(ph) * .95 * Math.exp(-t / .06)); for (const [q, a] of taps) if (t > q) x += (l3 * 2.4 + l2 * .35) * a * .34 * Math.exp(-(t - q) / .13) * (1 - q); x += l3 * .9 * Math.exp(-t / .42) * Math.min(1, t / .03); d[i] = x; }
+  for (const [at, hz, g] of [[.052, 2600, .2], [.128, 1900, .3], [.133, 3300, .16]]) for (let i = 0; i < sr * .03; i++) { const t = i / sr; d[Math.floor(at * sr) + i] += g * Math.exp(-t / .006) * (Math.sin(6.283 * hz * t) * .5 + rnd(-.6, .6)); }
+  for (let i = 0; i < n; i++) d[i] = Math.tanh(d[i] * 1.5) * .8 * Math.min(1, (n - i) / (sr * .1)); return b; }
+export function shot(dist = 0, pan = 0) { if (!ctx) return; shots ||= [0, 1, 2].map(makeShot); const s = ctx.createBufferSource(), g = ctx.createGain(), f = ctx.createBiquadFilter(), p = ctx.createStereoPanner?.(); s.buffer = shots[Math.random() * 3 | 0]; s.playbackRate.value = rnd(.96, 1.04); f.type = 'lowpass'; f.frequency.value = 15000 / (1 + dist * .14); g.gain.value = .9 / (1 + dist * .13); s.connect(f); f.connect(g); if (p) { p.pan.value = Math.max(-.8, Math.min(.8, pan)); g.connect(p); p.connect(out); } else g.connect(out); s.start(); }
 const lastPick = {};
 export function step(surf, strength, side) {
   if (!ctx) return; const set = bank[surf] || bank.dirt;
