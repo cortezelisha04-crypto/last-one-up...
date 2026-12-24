@@ -11,8 +11,8 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
 
 export class Net {
   constructor(keep) {
-    this.keep = keep || (() => null); this.code = ''; this.status = 'out'; this.room = null; this.me = 'me'; this.others = new Map(); this.last = 0; this.live = true; this.pub = false; this.turn = 0; this.onLeave = () => {}; this.onJoin = () => {};
-    this.ready = Promise.resolve(window.claude?.use ? window.claude.use('room') : connect(window.LUO_SERVER)).catch(() => null).then(a => { this.setApi(a); return a; });
+    this.keep = keep || (() => null); this.code = ''; this.status = 'out'; this.onNews = () => {}; this.room = null; this.me = 'me'; this.others = new Map(); this.last = 0; this.up = true; this.pub = false; this.turn = 0; this.onLeave = () => {}; this.onJoin = () => {};
+    this.ready = Promise.resolve(window.claude?.use ? window.claude.use('room') : connect(window.LUO_SERVER)).catch(() => null).then(a => { this.setApi(a); a?.onNews?.(m => { if (m.t === 'kicked') { this.turn++; this.clear(); this.status = m.ban ? 'banned' : 'kicked'; this.keep('room', ''); } this.onNews(m); }); return a; });
   }
   setApi(a) { this.api = a; if (!a) return; try { a.onPeers(ch => { for (const p of ch.peers) if (p.sameTab) this.me = p.peer; }, () => { this.api = null; }); this.tell(); } catch (e) { } }
   // the lobby everyone shares: says which rooms are going
@@ -23,16 +23,18 @@ export class Net {
   quick() { const r = this.open().find(r => r.n < MAX && r.code !== this.code); return r ? this.join(r.code, false, true) : this.make(true); }
   makeCode() { const used = new Set(this.open().map(r => r.code)); let c; do c = Array.from({ length: 4 }, () => 'ABCDEFGHJKLMNPRSTUVWXYZ'[Math.random() * 23 | 0]).join(''); while (used.has(c)); return c; }
   make(pub) { return this.join(this.makeCode(), false, pub); }
+  get isMod() { return !!this.api?.isMod; }
   async join(code, again, pub) {
+    if (this.status === 'banned') return false;
     code = cleanCode(code); if (!code || code === this.code) return false; pub = pub ?? this.open().some(r => r.code === code); const mine = ++this.turn; const old = this.room; this.clear(); this.status = 'busy'; this.want = code; if (old) old.leave().catch(() => {});
-    const api = this.api || await Promise.race([this.ready, wait(9000)]); if (mine !== this.turn) return false; if (!api) { this.status = 'offline'; return false; }
+    const api = this.api || await Promise.race([this.ready, wait(window.claude?.use ? 9000 : 80000)]); if (mine !== this.turn) return false; if (!api) { this.status = 'offline'; return false; }
     if (!again && (this.open().find(r => r.code === code)?.n || 0) >= MAX) { this.status = 'full'; return false; }
     for (let i = 0; i < 4; i++) {                       // a bad line gets a few more tries
       try { const room = await api.join('luo-' + code.toLowerCase()); if (mine !== this.turn) { room.leave().catch(() => {}); return false; }
-        this.room = room; this.pub = pub; this.code = code; this.status = 'in'; this.live = true; this.keep('room', { code, pub });
+        this.room = room; this.pub = pub; this.code = code; this.status = 'in'; this.up = true; this.keep('room', { code, pub });
         const ended = () => { if (this.room !== room) return; this.clear(); this.join(code, true, pub); };
-        this.un = [room.onPeers(ch => { if (this.room !== room) return; const here = new Set(); for (const p of ch.peers) if (p.sameTab) this.me = p.peer; else if (p.kind === 'viewer') { here.add(p.peer); this.hear(p); } for (const k of [...this.others.keys()]) if (!here.has(k)) this.drop(k); this.tell(); }, ended), room.onConnection?.(on => { this.live = on; })]; this.onJoin(!!again); this.tell(); return true;
-      } catch (e) { if (mine !== this.turn) return false; if (e?.code === 'not_permitted' || e?.code === 'not_granted' || e?.code === 'revoked') { this.status = 'offline'; return false; } if (e?.code === 'limit_reached') { this.status = 'full'; return false; } await wait(900 * (i + 1)); if (mine !== this.turn) return false; }
+        this.un = [room.onPeers(ch => { if (this.room !== room) return; const here = new Set(); for (const p of ch.peers) if (p.sameTab) this.me = p.peer; else if (p.kind === 'viewer') { here.add(p.peer); this.hear(p); } for (const k of [...this.others.keys()]) if (!here.has(k)) this.drop(k); this.tell(); }, ended), room.onConnection?.(on => { this.up = on; })]; this.onJoin(!!again); this.tell(); return true;
+      } catch (e) { if (mine !== this.turn) return false; if (e?.code === 'not_permitted' || e?.code === 'not_granted' || e?.code === 'revoked') { this.status = 'offline'; return false; } if (e?.code === 'kicked') { this.status = 'kicked'; return false; } if (e?.code === 'limit_reached') { this.status = 'full'; return false; } await wait(900 * (i + 1)); if (mine !== this.turn) return false; }
     }
     this.status = 'lost'; return false;
   }
@@ -41,7 +43,7 @@ export class Net {
   drop(k) { const o = this.others.get(k); if (!o) return; this.others.delete(k); this.onLeave(k, o); }
   // everything in here was sent by somebody else's page, so none of it is trusted
   hear(p) { const d = p.presence || {}; if (!Array.isArray(d.h)) return; let o = this.others.get(p.peer); if (o && o.raw === p.presence) return; if (!o) { if (this.others.size >= MAX + 5) return; this.others.set(p.peer, o = { id: p.peer }); } o.raw = p.presence; o.at = performance.now();
-    o.name = cleanName(d.n) || 'APE'; o.color = cleanColor(d.c); o.head = vec(d.h); o.q = vec(d.q, 4); o.yaw = num(d.y, -7, 7); o.vel = vec(d.v); o.hands = [0, 1].map(i => { const a = vec(d.a?.[i], 10); return { p: a.slice(0, 3), dir: a.slice(3, 6), palm: a.slice(6, 9), curl: num(a[9], 0, 1) }; }); o.on = d.on === 1; o.talk = d.vo === 1; o.noise = num(d.z, 0, 2); o.bit = num(d.b, 0, 1e6);
+    o.name = cleanName(d.n) || 'APE'; o.color = cleanColor(d.c); o.head = vec(d.h); o.q = vec(d.q, 4); o.yaw = num(d.y, -7, 7); o.vel = vec(d.v); o.hands = [0, 1].map(i => { const a = vec(d.a?.[i], 10); return { p: a.slice(0, 3), dir: a.slice(3, 6), palm: a.slice(6, 9), curl: num(a[9], 0, 1) }; }); o.on = d.on === 1; o.talk = d.vo === 1; o.mod = d.md === 1; o.hammer = o.mod ? num(d.hm, 0, 2) | 0 : 0; o.badge = o.mod && d.bd === 1; o.noise = num(d.z, 0, 2); o.bit = num(d.b, 0, 1e6);
     o.fuses = Array.isArray(d.f) && d.f.length === 4 ? d.f.map(f => ({ s: num(f?.[0], 0, 1e6), at: ['home', 'you', 'in', 'drop'].includes(f?.[1]) ? f[1] : 'home', who: String(f?.[2] || '').slice(0, 40), p: vec(f?.[3]) })) : null; o.round = Array.isArray(d.r) ? [num(d.r[0], 0, 1e6), d.r[1] === 1] : [0, false];
     const m = d.m; o.mon = Array.isArray(m) && m.length === 8 ? [m[0] === 1, ['away', 'roam', 'search', 'stare', 'slip', 'chase', 'climb', 'air', 'perch'].includes(m[1]) ? m[1] : 'roam', vec(m[2]), vec(m[3]), vec(m[4]), num(m[5], 0, 1), num(m[6], 0, 9), Array.isArray(m[7]) ? vec(m[7]) : 0] : null; }
   send(d) { const t = performance.now(); if (!this.room || t - this.last < 50) return; this.last = t; this.room.presence(d).catch(() => {}); for (const o of [...this.others.values()]) if (t - o.at > GONE) this.drop(o.id); }

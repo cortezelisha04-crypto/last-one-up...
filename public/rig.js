@@ -55,7 +55,7 @@ export class Ape {
     // the body trails behind the head and leans into movement
     if (vel) { const x = Math.max(-.32, Math.min(.32, vel.dot(f) * .055)), z = Math.max(-.28, Math.min(.28, vel.dot(r) * .05)); this.sway.lerp(v(x, 0, z), Math.min(1, dt * 7)); }
     const s = this.sway, br = Math.sin(this.t * 1.9) * .018, reach = hands[0].p.clone().sub(hands[1].p).dot(f) * .5, tw = Math.max(-.45, Math.min(.45, reach));
-    b.head.scale.setScalar(this.fp ? .001 : 1); b.hips.position.set(0, 1, 0); b.hips.rotation.set(s.x * .9, 0, -s.z * .9); b.spine.rotation.set(-s.x * .3 + br, -tw * .35, s.z * .3); b.chest.rotation.set(-s.x * .3 - br, -tw * .45, s.z * .3); b.neck.rotation.set(-s.x * .2, tw * .4, s.z * .2);
+    this.big = (this.big ?? 1) + ((this.bigTo ?? 1) - (this.big ?? 1)) * Math.min(1, dt * 5); b.head.scale.setScalar(this.fp ? .001 : this.big); b.hips.position.set(0, 1, 0); b.hips.rotation.set(s.x * .9, 0, -s.z * .9); b.spine.rotation.set(-s.x * .3 + br, -tw * .35, s.z * .3); b.chest.rotation.set(-s.x * .3 - br, -tw * .45, s.z * .3); b.neck.rotation.set(-s.x * .2, tw * .4, s.z * .2);
     this.root.updateMatrixWorld(true); const dy = (b.head.getWorldPosition(v(0, 0, 0)).sub(this.root.position)).sub(v(0, 2.75 * SC, 0)); this.root.position.sub(dy); this.root.updateMatrixWorld(true);
     if (headQ) { setWorld(b.head, headQ); }
     if ((this.blink -= dt) < 0) this.blink = 1.5 + Math.random() * 4; const lid = this.blink < .13 ? .12 : 1; b.eyeL.scale.y = b.eyeR.scale.y = lid;

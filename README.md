@@ -10,6 +10,16 @@ The game and its online server in one. When this is running, the website IS the 
 4. Runtime: Node. Build command: `npm install`. Start command: `npm start`. Plan: Free. Then Deploy.
 5. Open the address Render gives you, like `https://last-one-up.onrender.com`. That link is the game. Open it in the Quest browser, on a phone or on a computer.
 
+## Mods
+
+Everyone has a player ID on the NAME page of the computer in the stump.
+
+1. On Render, open last-one-up, then Environment, then Add Environment Variable.
+2. Key: `MODS`. Value: the IDs of whoever should be a mod, with commas between them, like `K7Q2XM4P, 9FHT3WAC`
+3. Save. It restarts by itself, and those people are mods.
+
+Bans are kept in memory and in a small file. Render's free plan wipes files when it sleeps or updates, so bans reset then.
+
 Send a friend straight into your room by adding the code: `https://YOUR-ADDRESS/?room=ABCD`
 
 The free plan goes to sleep when nobody plays. The first person to open it then waits about a minute.

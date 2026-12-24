@@ -9,7 +9,7 @@ const MATS = {   // thump: body of the hit. grains: grit. modes: ringing.
   wood:  { thump: .7, f: 120, grains: 7, len: .05, lo: 700, hi: 2600, g: .2, modes: [[172, .09, .5], [291, .06, .34], [468, .04, .2], [803, .022, .1]] },
   bark:  { thump: .6, f: 105, grains: 26, len: .16, lo: 700, hi: 3400, g: .36, modes: [[148, .05, .25]] },
   rock:  { thump: .6, f: 130, grains: 12, len: .07, lo: 1300, hi: 4800, g: .34 },
-  metal: { thump: .45, f: 140, grains: 5, len: .04, lo: 2000, hi: 5000, g: .16, modes: [[311, .28, .22], [527, .2, .17], [884, .16, .1], [1490, .1, .05]] },
+  metal: { thump: .6, f: 118, grains: 7, len: .035, lo: 1800, hi: 4600, g: .2, modes: [[196, .24, .34], [343, .3, .3], [571, .22, .2], [902, .16, .12], [1483, .11, .07], [2310, .06, .035]] },
   water: { thump: .5, f: 110, grains: 40, len: .3, lo: 500, hi: 2600, g: .4 }
 };
 

@@ -158,7 +158,7 @@ export class Gorilla {
     this.headLocal = new V(0, 1, 0); this.handLocal = [new V(), new V()];
     this.last = [new V(), new V()]; this.lastHead = new V(); this.lastPos = new V();
     this.was = [false, false]; this.hit = [null, null]; this.hist = []; this.avg = new V(); this.hi = 0;
-    this.grounded = false; this.contacts = []; this.onTouch = () => {};
+    this.g = G; this.grounded = false; this.contacts = []; this.onTouch = () => {};
   }
   head(o = new V()) { return o.copy(this.pos).add(this.headLocal); }
   hand(i) {
@@ -178,7 +178,7 @@ export class Gorilla {
 
   update(dt) {
     const col = [false, false], first = [new V(), new V()], before = [this.vel.length(), 0], speed = [0, 0], surf = [null, null];
-    const drop = new V(0, -2 * G * dt * dt, 0);
+    const drop = new V(0, -2 * this.g * dt * dt, 0);
     for (const i of [0, 1]) {
       const cur = this.hand(i), move = cur.clone().sub(this.last[i]).add(drop), hit = this.iter(this.last[i], HAND_R, move, PREC, true);
       if (hit) {
@@ -227,7 +227,7 @@ export class Gorilla {
 
   // The rigidbody part: gravity, and the head and body colliders.
   fall(dt, friction) {
-    this.vel.y -= G * dt; const sp = this.vel.length(), n = Math.min(8, Math.max(1, Math.ceil(sp * dt / .08)));
+    this.vel.y -= this.g * dt; const sp = this.vel.length(), n = Math.min(8, Math.max(1, Math.ceil(sp * dt / .08)));
     this.grounded = false; this.contacts.length = 0;
     for (let s = 0; s < n; s++) {
       this.pos.addScaledVector(this.vel, dt / n);

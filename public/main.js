@@ -8,12 +8,15 @@ import { Net, cleanName, cleanColor } from './net.js';
 import { Computer } from './computer.js';
 import { write } from './font.js';
 import { Voice } from './voice.js';
+import { EVENTS, Rack, dress, carryHammer } from './mods.js';
 import { Monster } from './monster.js';
 import { startSound, step as footstep } from './sound.js';
 const V = T.Vector3, Q = T.Quaternion, v = (x, y, z) => new V(x, y, z), $ = i => document.getElementById(i), clamp = (x, a, b) => Math.max(a, Math.min(b, x)), UP = v(0, 1, 0);
 
 /* ---- setup ---- */
 const renderer = new T.WebGLRenderer({ canvas: $('view'), antialias: true, powerPreference: 'high-performance' });
+/* opened as the installed Quest app: go straight into the headset, under the night sky, while the rest loads */
+const APP = new URLSearchParams(location.search).has('app'); let appXR = null;
 renderer.setPixelRatio(Math.min(1.5, devicePixelRatio)); renderer.xr.enabled = true; renderer.xr.setReferenceSpaceType('local-floor'); renderer.xr.setFoveation(1);
 const scene = new T.Scene(), camera = new T.PerspectiveCamera(74, 1, .03, 220), rig = new T.Group(); rig.add(camera); scene.add(rig); camera.rotation.order = 'YXZ';
 const NIGHT = new T.Color(0x10191a), DAWN = new T.Color(0xa58c78); scene.fog = new T.FogExp2(NIGHT.clone(), .037);
@@ -28,11 +31,15 @@ const dome = new T.Mesh(new T.SphereGeometry(180, 24, 16), new T.ShaderMaterial(
 const stars = new T.Points(new T.BufferGeometry(), new T.PointsMaterial({ color: 0x8fa3a0, size: 1.7, sizeAttenuation: false, fog: false, transparent: true, depthWrite: false })); { const p = []; for (let i = 0; i < 420; i++) { const y = .16 + Math.random() * .84, a = Math.random() * 6.283, r = Math.sqrt(1 - y * y); p.push(Math.sin(a) * r * 170, y * 170, Math.cos(a) * r * 170); } stars.geometry.setAttribute('position', new T.Float32BufferAttribute(p, 3)); } sky.add(stars);
 const moon = (() => { const c = document.createElement('canvas'); c.width = c.height = 16; const g = c.getContext('2d'); for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) { const d = Math.hypot(x - 7.5, y - 7.5); if (d < 7.4) { g.fillStyle = [[4, 5], [5, 5], [9, 8], [10, 8], [10, 9], [6, 11], [11, 4]].some(q => q[0] === x && q[1] === y) ? '#a9b3a6' : d > 6.4 ? '#b9c2b3' : '#dbe0cf'; g.fillRect(x, y, 1, 1); } } const t = new T.CanvasTexture(c); t.magFilter = T.NearestFilter; t.colorSpace = T.SRGBColorSpace; const m = new T.Mesh(new T.PlaneGeometry(13, 13), new T.MeshBasicMaterial({ map: t, transparent: true, fog: false, depthWrite: false })); m.position.copy(MOON).multiplyScalar(165); m.lookAt(0, 0, 0); sky.add(m); return m; })();
 
+/* controllers: listening before any headset session starts, or the first ones to connect are missed */
+let squeeze = false; const grips = [0, 1].map(i => { const g = renderer.xr.getControllerGrip(i); g.addEventListener('connected', e => { g.userData.side = e.data.handedness === 'right' ? 1 : e.data.handedness === 'left' ? 0 : -1; g.userData.src = e.data; }); g.addEventListener('disconnected', () => { g.userData.src = null; }); rig.add(g); const c = renderer.xr.getController(i); c.addEventListener('selectstart', () => squeeze = true); c.addEventListener('selectend', () => squeeze = false); return g; });
+if (APP && navigator.xr) appXR = navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor', 'bounded-floor'] }).then(async s => { let over = false; s.addEventListener('end', () => over = true); await renderer.xr.setSession(s); renderer.setAnimationLoop(() => renderer.render(scene, camera)); return { s, over: () => over }; }).catch(() => null);
+
 /* ---- load ---- */
 const say = t => { $('play').textContent = t; };
 const glb = new GLTFLoader(), noCredit = () => null, bytes = t => Uint8Array.from(atob(t), c => c.charCodeAt(0)), model = f => fetch(f).then(r => r.json()).then(j => glb.parseAsync(bytes(j.glb).buffer, ''));
 const [apeG, monG, saved] = await Promise.all([model('./ape.json'), model('./monster.json'), new URLSearchParams(location.search).has('bake') ? null : fetch('./light.json').then(r => r.json()).then(j => bytes(j.rgb)).catch(noCredit)]);
-const { B, glow, fuses: fuseAt, g0, gateTris, desk } = buildMap(), world = B.solid;
+const { B, glow, fuses: fuseAt, g0, gateTris, desk, rack: rackAt } = buildMap(), world = B.solid;
 const baked = await bake(B, p => say('Loading ' + Math.round(p * 100) + '%'), saved);
 const map = meshes(B, day, spot); scene.add(map.group);
 
@@ -83,7 +90,7 @@ function spawn() { if (!vrLive()) me.headLocal.set(0, 0, 0); me.teleport(SPAWN);
 const safe = h => Math.hypot(h.x - STUMP.x, h.z - STUMP.z) < 2.9;
 
 /* ---- VR ---- */
-let vrYaw = 0, snapped = false, squeeze = false; const grips = [0, 1].map(i => { const g = renderer.xr.getControllerGrip(i); g.addEventListener('connected', e => { g.userData.side = e.data.handedness === 'right' ? 1 : e.data.handedness === 'left' ? 0 : -1; g.userData.src = e.data; }); g.addEventListener('disconnected', () => { g.userData.src = null; }); rig.add(g); const c = renderer.xr.getController(i); c.addEventListener('selectstart', () => squeeze = true); c.addEventListener('selectend', () => squeeze = false); return g; });
+let vrYaw = 0, snapped = false;
 const headP = v(0, 1.4, 0), headR = new Q(); const vrLive = () => renderer.xr.isPresenting;
 const headYawLocal = () => { const d = v(0, 0, -1).applyQuaternion(headR); return Math.atan2(d.x, d.z); };
 let handsVR = [null, null];
@@ -101,9 +108,27 @@ if (touch) $('keys').textContent = 'Left thumb walks, drag to look. Hold Jump ag
 let myName = cleanName(store('name')) || 'APE' + (100 + Math.random() * 900 | 0), myColor = cleanColor(store('color') || [3, 2, 1]);
 const setColor = c => { myColor = cleanColor(c); ape.color(myColor); store('color', myColor); }, setName = n => { myName = cleanName(n) || myName; ape.name(myName); store('name', myName); }; setColor(myColor); setName(myName);
 const pcLight = new T.Color(...lightAt(B, desk.x - .3, desk.y + .75, desk.z, 0, 1, 0, [0, 0, 0], true)).multiplyScalar(1.5);
-const pc = new Computer(desk, pcLight, { name: () => myName, setName, color: () => myColor, setColor, net: () => net, voice, join: c => net.join(c), quick: () => net.quick(), host: p => net.make(p), leave: () => { net.leave(); fresh(); } });
+const pc = new Computer(desk, pcLight, { name: () => myName, setName, color: () => myColor, setColor, net: () => net, voice, join: c => net.join(c), quick: () => net.quick(), host: p => net.make(p), mod: d => modDo(d), modTo: (w, id) => modTo(w, id), events: EVENTS, span: { low: 90000, hunt: 60000, dark: 60000, heads: 120000, freeze: 10000 }, live: () => live(), hammer: () => hammer, badge: () => badge, leave: () => { net.leave(); fresh(); } });
 net.onJoin = again => { if (!again) fresh(0); net.since = 0; }; scene.add(pc.g);
+/* mods */
+const BLOOD = new T.Color(0x3a0b07), ICE = new T.Color(.42, .72, .95); let redK = 0, darkK = 0, hammer = 0, badge = store('badge') !== false, swing = 0, struck = 0; const tip = v(0, 0, 0), tipWas = v(0, 0, 0), until = {}, flying = [];
+const live = () => { const t = performance.now(), o = {}; for (const k in until) if (until[k] > t) o[k] = until[k] - t; return o; };
+function modDo(id) { if (!net.isMod) { pc.page = 'mod'; pc.typed = ''; pc.draw(); return; } if (id === 1 || id === 2) hammer = hammer === id ? 0 : id; else if (id === 'badge') store('badge', badge = !badge); else if (id === 'pardon') net.api.pardon(); else if (net.room) net.api.event(id, !live()[id]); pc.draw(); }
+function modTo(what, id) { const p = pals.get(id); if (!net.isMod || !p) return; if (what === 'go') { me.teleport(p.head.clone().add(v(Math.sin(p.yaw + 2.6) * .7, .15, Math.cos(p.yaw + 2.6) * .7))); gait.forEach(g => g.p = null); } else if (what === 'here') net.api.event('bring', true, id); else net.api.strike(id, what === 'ban'); }
+const rack = new Rack(rackAt, map.tex, (p, n) => new T.Color(...lightAt(B, p.x, p.y, p.z, n.x, n.y, n.z, [0, 0, 0], false)).multiplyScalar(1.35), modDo); scene.add(rack.g);
+net.onNews = m => {
+  if (m.t === 'bonk') { const p = pals.get(m.id), by = m.by === net.me ? me.head() : pals.get(m.by)?.head; if (p) p.bonk = { from: by?.clone() || p.head.clone().add(v(0, 0, 1)) }; }
+  else if (m.t === 'kicked') { for (const k in until) delete until[k]; hammer = 0; if (mode === 'play') { fadeTo = 1; after = { t: .8, go: () => { fresh(); spawn(); fadeTo = 0; } }; } else fresh(); }
+  else if (m.t === 'ev') { if (m.k === 'bring') { if ((m.one || !net.isMod) && mode === 'play' && Array.isArray(m.at)) { const a = Math.random() * 6.28; me.teleport(v(m.at[0] + Math.sin(a) * .5, m.at[1] + .15, m.at[2] + Math.cos(a) * .5)); gait.forEach(g => g.p = null); } } else until[m.k] = performance.now() + (m.left || 0); }
+};
+function strike(id) { const t = performance.now(); if (t - struck < 700) return; struck = t; net.api.strike(id, hammer === 2); }
+function swingAt(h, f, tracked, dt) {        // did the hammer land on somebody?
+  if (!hammer || !net.isMod) return; if (tracked) { const sp = tip.distanceTo(tipWas) / Math.max(dt, .004); if (sp > 1.4 && sp < 60) for (const [id, p] of pals) if (Math.min(tip.distanceTo(p.head), tip.distanceTo(p.head.clone().add(v(0, -.32, 0)))) < .34) strike(id); }
+  else if (swing > .45 && !swingAt.done) { swingAt.done = true; let b = null, bd = 2.1; for (const [id, p] of pals) { const d = p.head.clone().sub(h), l = d.length(); if (l < bd && d.normalize().dot(f) > .35) { bd = l; b = id; } } if (b) strike(b); }
+}
+const doSwing = () => { if (hammer && net.isMod && mode === 'play' && !swing) { swing = 1e-3; swingAt.done = false; } };
 const ray = new T.Raycaster(); function clickPC(x, y) { if (!pc.near(me.head())) return false; ray.setFromCamera(new T.Vector2(x, y), camera); return pc.click(ray.ray); }
+function clickRack(x, y) { if (me.head().distanceTo(rackAt) > 2.6) return false; ray.setFromCamera(new T.Vector2(x, y), camera); return rack.click(ray.ray); }
 
 let started = false, prev = null;
 function begin() { $('menu').hidden = true; if (touch && !vrLive()) $('touch').style.display = 'block'; if (!started || vrLive()) { fresh(); mode = 'play'; spawn(); started = true; fade = 1; fadeTo = 0; if (!net.room && net.status === 'out') { const q = new URLSearchParams(location.search).get('room'), r = store('room'); if (q) net.join(q); else if (r) net.join(r.code ?? r, true, r.pub); } } else mode = 'play'; }
@@ -113,9 +138,9 @@ $('play').onclick = () => { startSound(); begin(); lock(); }; $('back').onclick 
 let typing = false; addEventListener('keydown', e => { if (mode === 'title') return; if (typing && !e.ctrlKey && !e.metaKey) { const k = e.key === 'Enter' ? 'enter' : e.key === 'Backspace' ? 'del' : /^[a-z0-9]$/i.test(e.key) ? e.key.toUpperCase() : null; if (k) { e.preventDefault(); if (!e.repeat || k === 'del') pc.key(k); if (k === 'enter') typing = false; return; } if (e.code.startsWith('Arrow') || e.code === 'Space') typing = false; } keys[e.code] = true; if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault(); if (e.code === 'Escape') toMenu(); }); addEventListener('keyup', e => keys[e.code] = false); addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
 let locked = false; document.addEventListener('pointerlockchange', () => { const l = !!document.pointerLockElement; if (locked && !l && mode === 'play' && !vrLive()) toMenu(); locked = l; });
 const look = (dx, dy, k) => { yaw -= dx * k; pitch = clamp(pitch - dy * k, -1.45, 1.45); }; const drag = new Map();
-$('view').addEventListener('pointerdown', e => { if (mode !== 'play') return; if (locked) { typing = clickPC(0, 0); return; } if (typing = clickPC(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2)) return; if (e.pointerType === 'mouse') lock(); if (e.pointerType !== 'mouse' && e.clientX < innerWidth * .42 && stick.id === null) { stick.id = e.pointerId; stick.ox = e.clientX; stick.oy = e.clientY; } else drag.set(e.pointerId, [e.clientX, e.clientY]); });
+$('view').addEventListener('pointerdown', e => { if (mode !== 'play') return; if (locked) { typing = clickPC(0, 0); if (!typing && !clickRack(0, 0)) doSwing(); return; } const nx = e.clientX / innerWidth * 2 - 1, ny = 1 - e.clientY / innerHeight * 2; if ((typing = clickPC(nx, ny)) || clickRack(nx, ny)) return; if (e.clientX > innerWidth * .42) tapAt = [e.pointerId, e.clientX, e.clientY, performance.now()]; if (e.pointerType === 'mouse') lock(); if (e.pointerType !== 'mouse' && e.clientX < innerWidth * .42 && stick.id === null) { stick.id = e.pointerId; stick.ox = e.clientX; stick.oy = e.clientY; } else drag.set(e.pointerId, [e.clientX, e.clientY]); });
 addEventListener('pointermove', e => { if (mode !== 'play') return; if (locked) return look(e.movementX, e.movementY, .0023); if (e.pointerId === stick.id) { const x = e.clientX - stick.ox, y = e.clientY - stick.oy, l = Math.hypot(x, y), k = l > 50 ? 50 / l : 1; stick.x = x * k / 50; stick.y = y * k / 50; $('nub').style.transform = `translate(${x * k}px,${y * k}px)`; return; } const d = drag.get(e.pointerId); if (d) { look(e.clientX - d[0], e.clientY - d[1], .0052); drag.set(e.pointerId, [e.clientX, e.clientY]); } });
-const lift = e => { drag.delete(e.pointerId); if (e.pointerId === stick.id) { stick.id = null; stick.x = stick.y = 0; $('nub').style.transform = ''; } }; addEventListener('pointerup', lift); addEventListener('pointercancel', lift);
+let tapAt = null; const lift = e => { if (tapAt && tapAt[0] === e.pointerId && performance.now() - tapAt[3] < 260 && Math.hypot(e.clientX - tapAt[1], e.clientY - tapAt[2]) < 12) doSwing(); tapAt = null; drag.delete(e.pointerId); if (e.pointerId === stick.id) { stick.id = null; stick.x = stick.y = 0; $('nub').style.transform = ''; } }; addEventListener('pointerup', lift); addEventListener('pointercancel', lift);
 $('hop').addEventListener('pointerdown', () => keys.Space = true); for (const e of ['pointerup', 'pointerleave', 'pointercancel']) $('hop').addEventListener(e, () => keys.Space = false); addEventListener('contextmenu', e => e.preventDefault());
 
 /* walking without tracked hands: the body moves, the hands find something to push on */
@@ -177,25 +202,25 @@ fuses.forEach(f => setFuse(f, 'home'));
 function nextRound(r) { if (r[1]) { round = r; isDay = true; dayK = 1; monster.sleep(1e9); if (!powered) fuses.forEach(f => { f.s++; setFuse(f, 'in'); f.g.position.copy(slots[f.i]); }); } else fresh(r[0]); spawn(); fadeTo = 0; }
 
 /* ---- everyone else in the room ---- */
-net.onLeave = (id, o) => { const p = pals.get(id); if (p) { p.ape.belt.children.slice().forEach(c => scene.add(c)); scene.remove(p.ape.root); pals.delete(id); } fuses.forEach(f => { if (f.at === 'you' && f.who === id) { f.s++; setFuse(f, 'drop', '', o.head ? dropAt(v(...o.head)) : f.home); } }); };
+net.onLeave = (id, o) => { const p = pals.get(id); if (p) { p.ape.belt.children.slice().forEach(c => scene.add(c)); if (p.bonk) { const d = p.head.clone().sub(p.bonk.from).setY(0).normalize(); flying.push({ ape: p.ape, vel: d.multiplyScalar(9).add(v(0, 7.5, 0)), t: 0 }); } else scene.remove(p.ape.root); pals.delete(id); } fuses.forEach(f => { if (f.at === 'you' && f.who === id) { f.s++; setFuse(f, 'drop', '', o.head ? dropAt(v(...o.head)) : f.home); } }); };
 function online(dt, look, q, by, hands) {
   const r2 = a => a.map(k => Math.round(k * 1000) / 1000), h = me.head(), k = 1 - Math.exp(-dt * 13);
-  for (const o of net.others.values()) { let p = pals.get(o.id); if (!p) { p = { ape: new Ape(clone(apeBase), map.tex), head: v(...o.head), q: new Q(...o.q), vel: v(0, 0, 0), yaw: o.yaw, tint: new T.Color(.2, .2, .2), bit: o.bit, hands: o.hands.map(a => ({ p: v(...a.p), dir: v(...a.dir), palm: v(...a.palm), curl: 0 })) }; scene.add(p.ape.root); pals.set(o.id, p); }
+  for (const o of net.others.values()) { let p = pals.get(o.id); if (!p) { p = { ape: new Ape(clone(apeBase), map.tex), head: v(...o.head), q: new Q(...o.q), vel: v(0, 0, 0), yaw: o.yaw, id: o.id, tint: new T.Color(.2, .2, .2), bit: o.bit, hands: o.hands.map(a => ({ p: v(...a.p), dir: v(...a.dir), palm: v(...a.palm), curl: 0 })) }; scene.add(p.ape.root); pals.set(o.id, p); }
     const cs = o.color.join(); if (p.cs !== cs) { p.cs = cs; p.ape.color(o.color); } if (p.nm !== o.name) { p.nm = o.name; p.ape.name(o.name); }
     p.ape.root.visible = o.on && performance.now() - o.at < 6000; const to = v(...o.head), jump = to.distanceTo(p.head) > 4; p.head.lerp(to, jump ? 1 : k); const oq = new Q(...o.q); if (oq.lengthSq() > .1) p.q.slerp(oq.normalize(), k); p.yaw += Math.atan2(Math.sin(o.yaw - p.yaw), Math.cos(o.yaw - p.yaw)) * k; p.vel.set(...o.vel);
-    p.hands.forEach((a, i) => { const b = o.hands[i]; a.p.lerp(v(...b.p), jump ? 1 : 1 - Math.exp(-dt * 20)); a.dir.lerp(v(...b.dir), k); a.palm.lerp(v(...b.palm), k); if (a.dir.lengthSq() < .01) a.dir.set(0, -1, 0); a.curl = b.curl; }); if (p.ape.root.visible) p.ape.pose(dt, p.head, p.yaw, p.q, p.hands, p.vel, .02);
+    p.hands.forEach((a, i) => { const b = o.hands[i]; a.p.lerp(v(...b.p), jump ? 1 : 1 - Math.exp(-dt * 20)); a.dir.lerp(v(...b.dir), k); a.palm.lerp(v(...b.palm), k); if (a.dir.lengthSq() < .01) a.dir.set(0, -1, 0); a.curl = b.curl; }); if (p.ape.root.visible) { dress(p.ape, map.tex, o.hammer, o.badge); p.ape.pose(dt, p.head, p.yaw, p.q, p.hands, p.vel, .02); carryHammer(p.ape, p.hands[1]); }
     if (o.fuses) o.fuses.forEach((g, i) => { const f = fuses[i]; if (o.round[0] === round[0] && (g.s > f.s || g.s === f.s && g.s && g.who > f.who)) { const from = f.g.getWorldPosition(v(0, 0, 0)); f.s = g.s; setFuse(f, g.at, g.who, v(...g.p)); if (g.at === 'in') f.g.position.copy(from); } });
     if (!after && mode === 'play' && (o.round[0] > round[0] || o.round[0] === round[0] && o.round[1] && !round[1])) { const r = o.round; if (net.since > 2) { fadeTo = 1; after = { t: 1.2, go: () => nextRound(r) }; } else { if (r[1]) nextRound(r); else fresh(r[0]); } }
     if (o.bit !== p.bit) { p.bit = o.bit; if (net.host === net.me && monster.root.visible && mode === 'play') monster.go('slip', 5); } }
   voice.tick(h, v(0, 0, 1).applyQuaternion(look), pals);
   net.since = net.room ? (net.since || 0) + dt : 0; if (!net.room) return;
-  net.send({ n: myName, c: myColor, h: r2(h.toArray()), q: r2(look.toArray()), y: r2([by])[0], v: r2(me.vel.toArray()), a: hands.map(a => r2([...a.p.toArray(), ...a.dir.toArray(), ...a.palm.toArray(), a.curl || 0])), on: mode === 'title' ? 0 : 1, vo: voice.on ? 1 : 0, z: r2([noise])[0], b: bitten, r: [round[0], round[1] ? 1 : 0], f: fuses.map(f => [f.s, f.at, f.who, r2(f.at === 'drop' ? f.g.position.toArray() : [0, 0, 0])]), m: net.host === net.me && mode === 'play' ? monster.pack() : null, k: performance.now() | 0 });
+  net.send({ n: myName, c: myColor, h: r2(h.toArray()), q: r2(look.toArray()), y: r2([by])[0], v: r2(me.vel.toArray()), a: hands.map(a => r2([...a.p.toArray(), ...a.dir.toArray(), ...a.palm.toArray(), a.curl || 0])), on: mode === 'title' ? 0 : 1, vo: voice.on ? 1 : 0, hm: hammer, bd: badge ? 1 : 0, z: r2([noise])[0], b: bitten, r: [round[0], round[1] ? 1 : 0], f: fuses.map(f => [f.s, f.at, f.who, r2(f.at === 'drop' ? f.g.position.toArray() : [0, 0, 0])]), m: net.host === net.me && mode === 'play' ? monster.pack() : null, k: performance.now() | 0 });
 }
 function runMonster(dt, h, lookD) {
   const host = net.host; if (host !== net.me) { ran = false; const m = net.others.get(host)?.mon; if (m) monster.copy(m, dt); else monster.root.visible = false; if (monster.root.visible) monster.pose(dt); }
   else { if (!ran) { ran = true; if (net.room) { if (monster.root.visible) { const k = monster.nav.near(monster.pos.x, monster.pos.z); if (k >= 0) monster.place(monster.nav.at(k), monster.f.clone()); monster.go('roam'); } else monster.sleep(8); } } let t = { id: net.me, head: h, noise: Math.min(1, noise) * dt * 6, look: lookD, safe: safe(h) || h.z < -41 }, best = t.safe ? 1e6 : h.distanceTo(monster.pos) - (prey === net.me ? 4 : 0);
     for (const o of net.fresh()) { const q = v(...o.head), s = safe(q) || q.z < -41, d = s ? 1e6 : q.distanceTo(monster.pos) - (prey === o.id ? 4 : 0); if (d < best) { best = d; t = { id: o.id, head: q, noise: Math.min(1, o.noise) * dt * 6, look: v(0, 0, 1).applyQuaternion(new Q(...o.q)), safe: s }; } }
-    if (prey !== t.id) { prey = t.id; monster.seen = Math.min(monster.seen, .6); } monster.think(dt, t); if (monster.root.visible) monster.pose(dt); }
+    if (prey !== t.id) { prey = t.id; monster.seen = Math.min(monster.seen, .6); } if (!live().freeze) monster.think(dt, t); else monster.speed = 0; if (monster.root.visible) monster.pose(dt); }
   if (!(safe(h) || h.z < -41) && monster.bites(h)) caught();
 }
 let prey = '', ran = true;
@@ -204,7 +229,7 @@ let prey = '', ran = true;
 const probe = [0, 0, 0], tA = new T.Color(.3, .3, .3), tM = new T.Color(.1, .1, .1); let probeT = 0;
 function shadeActors(dt) {
   if ((probeT -= dt) > 0) return; probeT = .12; const at = (p, c, lift, fl) => { lightAt(B, p.x, p.y + lift, p.z, 0, 1, 0, probe, true); c.setRGB(probe[0] + fl, probe[1] + fl, probe[2] + fl).multiplyScalar(1.35); if (isDay) c.addScalar(.55); };
-  at(ape.root.position, tA, .1, .035); for (const p of pals.values()) { at(p.head, p.tint, -.3, .035); p.ape.shade(p.tint); } if (monster.root.visible && mode !== 'scare') { at(monster.pos, tM, 1.3, .012); monster.shade(tM); }
+  at(ape.root.position, tA, .1, .035); if (live().freeze && !net.isMod) tA.lerp(ICE, .65); if (darkK > .05) tA.multiplyScalar(1 - .6 * darkK); for (const p of pals.values()) { at(p.head, p.tint, -.3, .035); if (live().freeze && !net.others.get(p.id)?.mod) p.tint.lerp(ICE, .65); if (darkK > .05) p.tint.multiplyScalar(1 - .6 * darkK); p.ape.shade(p.tint); } if (monster.root.visible && mode !== 'scare') { at(monster.pos, tM, 1.3, .012); monster.shade(tM); }
 }
 const clock = new T.Clock(), TITLE = { cam: v(.75, 0, 27.9), at: v(3.1, 0, 20.5), ape: v(2.15, 0, 25.3), mon: v(5.3, 0, 13.6) }; TITLE.cam.y = height(.75, 27.9) + .95; TITLE.ape.y = height(2.15, 25.3) + .6; TITLE.at.y = TITLE.cam.y + .1; TITLE.mon.y = height(5.3, 13.6);
 function frame(_, xf) {
@@ -223,26 +248,33 @@ function tick(dt) {
   if (mode === 'play') {
     let gp = null; if (vr) for (const s of renderer.xr.getSession()?.inputSources || []) if (s.gamepad && (s.handedness === 'right' || !gp)) gp = s; const ax = gp?.gamepad.axes || [], tx = ax[2] || ax[0] || 0;
     if (vr) { if (Math.abs(tx) > .7 && !snapped) { snapped = true; const a = -Math.sign(tx) * Math.PI / 4; me.turn(a); vrYaw += a; readVR(); } else if (Math.abs(tx) < .3) snapped = false; }
+    const ev = live(); me.g = ev.low ? 2.6 : 9.8; monster.rage = !!ev.hunt; if (!(ev.freeze && !net.isMod)) {
     if (tracked) { for (let n = Math.max(1, Math.ceil(dt / .017)), i = 0; i < n; i++) { if (i === 0) me.update(dt); } }
     else if (vr) { const d = v(0, 0, -1).applyQuaternion(headR).applyAxisAngle(UP, vrYaw), y = Math.atan2(d.x, d.z), go = squeeze ? 1 : 0; walkFlat(dt, y, 0, go, squeeze && !!me.contacts.length, false); }
     else { const kx = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0) + stick.x, kz = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0) - stick.y; me.headLocal.set(0, 0, 0); walkFlat(dt, yaw, kx, kz, !!keys.Space, keys.ShiftLeft || keys.ShiftRight || Math.hypot(stick.x, stick.y) > .92); }
     if (me.lost) spawn();
+    } else { me.vel.set(0, 0, 0); if (tracked) { me.lastPos.copy(me.pos); me.last.forEach((l, i) => l.copy(me.hand(i))); me.lastHead.copy(me.head()); } }
   }
   const h = me.head(); rig.position.copy(me.pos); rig.rotation.y = vr ? vrYaw : 0;
   if (!vr) { camera.position.set(0, 0, 0); camera.rotation.set(pitch, yaw + Math.PI, camera.rotation.z); } rig.updateMatrixWorld(true);
   const q = vr ? new Q().setFromAxisAngle(UP, vrYaw).multiply(headR) : viewQ(), lookD = v(0, 0, -1).applyQuaternion(q), up = v(0, 1, 0).applyQuaternion(q), lv = Math.abs(lookD.y) > .9 ? up.clone().multiplyScalar(-Math.sign(lookD.y)) : lookD, by = Math.atan2(lv.x, lv.z), f = v(Math.sin(by), 0, Math.cos(by)), r = v(-f.z, 0, f.x);
   const hands = [0, 1].map(i => { const s = i ? 1 : -1; if (tracked) { const k = handsVR[i], n = me.hit[i]; if (!k) return { p: h.clone().addScaledVector(r, s * .3).add(v(0, -.5, 0)), dir: v(0, -1, 0).addScaledVector(f, .3), palm: r.clone().multiplyScalar(-s) }; const dir = v(0, 0, -1).applyQuaternion(k.q), palm = v(-s, 0, 0).applyQuaternion(k.q); if (me.was[i] && n) { palm.copy(n).negate(); dir.addScaledVector(n, -dir.dot(n)); if (dir.lengthSq() < .05) dir.copy(up).addScaledVector(n, -up.dot(n)); dir.normalize(); } const bt = k.src.gamepad?.buttons || []; return { p: me.last[i].clone(), dir, palm, curl: me.was[i] ? .05 : Math.max(bt[0]?.value || 0, bt[1]?.value || 0, .14) }; }
     const g = gait[i], n = g.n, dir = (Math.abs(n.y) < .6 ? UP.clone() : f.clone().addScaledVector(r, s * .15)); dir.addScaledVector(n, -dir.dot(n)).normalize(); return { p: (g.p || h.clone().add(v(0, -.5, 0))).clone().addScaledVector(n, .035), dir, palm: n.clone().negate(), curl: g.free ? .3 : g.sw ? .55 : me.wall && !me.grounded ? .3 : .05 }; });
-  ape.root.visible = mode !== 'scare'; ape.firstPerson(true); ape.pose(dt, h, by, null, hands, me.vel, .1);
-  { const lq = new Q().setFromRotationMatrix(new T.Matrix4().makeBasis(v(1, 0, 0).applyQuaternion(q).negate(), up, lookD)); online(dt, lq, q, by, hands); pc.tick(dt); if (typing && !pc.near(h)) typing = false; if (tracked && pc.near(h)) for (const i of [0, 1]) { const k = handsVR[i]; if (k && pc.poke(i, me.pos.clone().add(me.handLocal[i]).add(v(0, 0, -.1).applyQuaternion(k.q)))) k.src.gamepad?.hapticActuators?.[0]?.pulse?.(.5, 25); } $('dot').hidden = vr || touch || mode !== 'play' || !pc.near(h); }
+  if (!net.isMod) hammer = 0; if (hammer && !tracked) { if (swing && (swing += dt / .42) >= 1) swing = 0; const s = swing, a = s ? s < .3 ? .9 + s * 2.2 : 1.56 - (s - .3) * 3.6 : .95; hands[1] = { p: h.clone().addScaledVector(f, .4 + (s > .3 ? .12 : 0)).addScaledVector(r, .24).addScaledVector(UP, -.24 + (s && s < .5 ? .1 : 0)), dir: f.clone().multiplyScalar(.8).addScaledVector(r, -.2).normalize(), palm: r.clone().negate(), shaft: f.clone().multiplyScalar(Math.cos(a)).addScaledVector(UP, Math.sin(a)), curl: .95 }; } else if (hammer) hands[1].curl = .95;
+  ape.root.visible = mode !== 'scare'; ape.firstPerson(true); dress(ape, map.tex, hammer, badge && net.isMod); ape.pose(dt, h, by, null, hands, me.vel, .1); tipWas.copy(tip); carryHammer(ape, hands[1], tip); swingAt(h, lookD, tracked, dt); rack.tick(net.isMod, hammer, badge, live(), dt); if (tracked && h.distanceTo(rackAt) < 2) for (const i of [0, 1]) if (rack.touch(i, me.last[i])) handsVR[i]?.src.gamepad?.hapticActuators?.[0]?.pulse?.(.5, 25);
+  for (let i = flying.length; i--;) { const k = flying[i]; k.t += dt; k.vel.y -= 9.8 * dt; k.ape.root.position.addScaledVector(k.vel, dt); k.ape.root.rotateX(-dt * 9); if (k.t > 2) { scene.remove(k.ape.root); flying.splice(i, 1); } }
+  { const lq = new Q().setFromRotationMatrix(new T.Matrix4().makeBasis(v(1, 0, 0).applyQuaternion(q).negate(), up, lookD)); online(dt, lq, q, by, hands); pc.tick(dt); if (typing && !pc.near(h)) typing = false; if (tracked && pc.near(h)) for (const i of [0, 1]) { const k = handsVR[i]; if (k && pc.poke(i, me.pos.clone().add(me.handLocal[i]).add(v(0, 0, -.1).applyQuaternion(k.q)))) k.src.gamepad?.hapticActuators?.[0]?.pulse?.(.5, 25); } $('dot').hidden = vr || touch || mode !== 'play' || !(pc.near(h) || h.distanceTo(rackAt) < 2.4); }
   if (mode === 'play') {
     carry(dt); noise *= Math.exp(-dt * 1.6); monster.fuses = fuses.filter(k => k.at === 'you' || k.at === 'in').length;
     if (!isDay && !after) runMonster(dt, h, lookD);
   } else if (mode === 'scare') scareFrame(dt);
   shadeActors(dt); ape.shade(ape.tint.lerp(tA, Math.min(1, dt * 6)));
-  { const k = dayK; day.value.set(.52 * k, .43 * k, .37 * k, day.value.w); scene.fog.color.copy(NIGHT).lerp(DAWN, k); scene.fog.density = .037 - .017 * k; dome.material.uniforms.lo.value.copy(scene.fog.color); dome.material.uniforms.hi.value.set(0x05090d).lerp(new T.Color(0x5f7f92), k); stars.material.opacity = 1 - k; moon.material.opacity = 1 - k * .6; sky.position.copy(h); }
+  { const ev = live(), to = (a, on) => a + (on ? Math.min(1, dt * 1.6) * (1 - a) : -Math.min(1, dt * 1.6) * a); redK = to(redK, ev.hunt); darkK = to(darkK, ev.dark); if (mode !== 'scare') day.value.w = 1 - .8 * darkK; ape.bigTo = ev.heads ? 2.1 : 1; for (const p of pals.values()) p.ape.bigTo = ape.bigTo; }
+  { const k = dayK; day.value.set(.52 * k, .43 * k, .37 * k, day.value.w); scene.fog.color.copy(NIGHT).lerp(DAWN, k); scene.fog.density = .037 - .017 * k + .03 * darkK; day.value.x += .07 * redK; scene.fog.color.lerp(BLOOD, redK * .8).multiplyScalar(1 - .75 * darkK); dome.material.uniforms.lo.value.copy(scene.fog.color); dome.material.uniforms.hi.value.set(0x05090d).lerp(new T.Color(0x5f7f92), k); stars.material.opacity = 1 - k; moon.material.opacity = 1 - k * .6; moon.material.color.setRGB(1, 1 - .82 * redK, 1 - .88 * redK).multiplyScalar(1 - .85 * darkK); stars.material.opacity *= 1 - Math.max(darkK, redK * .7); if (darkK > .01 || redK > .01) dome.material.uniforms.hi.value.multiplyScalar(1 - .8 * darkK).lerp(BLOOD, redK * .3); sky.position.copy(h); }
 }
 let titleKeep = null; const titleMon = monster;
 $('play').disabled = $('vr').disabled = false; say('Play');
 renderer.setAnimationLoop(frame);
-if (location.hostname === 'localhost') window.dev = { voice, startSound, map, net, pals, pc, nextRound, fresh, clickPC, T, grips, footstep, B, me, monster, ape, scene, camera, renderer, tick, baked, fuses, keys, height, begin, look: (y, p) => { yaw = y; pitch = p; }, get mode() { return mode; }, caught, stop() { renderer.setAnimationLoop(null); }, draw() { renderer.render(scene, camera); }, state: () => ({ mode, open, powered, isDay, fade, noise, after: !!after, rig: rig.position.toArray() }), setMode(m) { mode = m; } };
+if (appXR) appXR.then(x => { if (!x || x.over()) return; startSound(); x.s.addEventListener('end', () => { toMenu(); resize(); }); x.s.addEventListener('selectstart', startSound); begin(); });
+if (!window.claude && navigator.serviceWorker && location.protocol === 'https:') navigator.serviceWorker.register('./sw.js').catch(noCredit);
+if (location.hostname === 'localhost') window.dev = { day, sun, dome, moon, stars, apeBase, rack, modDo, doSwing, live, get hammer() { return hammer; }, voice, startSound, map, net, pals, pc, nextRound, fresh, clickPC, T, grips, footstep, B, me, monster, ape, scene, camera, renderer, tick, baked, fuses, keys, height, begin, look: (y, p) => { yaw = y; pitch = p; }, get mode() { return mode; }, caught, stop() { renderer.setAnimationLoop(null); }, draw() { renderer.render(scene, camera); }, state: () => ({ mode, open, powered, isDay, fade, noise, after: !!after, rig: rig.position.toArray() }), setMode(m) { mode = m; } };

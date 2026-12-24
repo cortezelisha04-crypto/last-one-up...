@@ -53,6 +53,7 @@ export class Monster {
     const ahead = this.f.x * d.x + this.f.z * d.z > flat * -.15 || gap < 3.5, sees = !you.safe && ahead && gap < 26 && this.los(eye, you.head, true);
     this.seen = clamp(this.seen + (sees ? dt * (gap < 9 ? 3.5 : 1.3 * (1.3 - gap / 30)) : -dt * .25) + (you.safe ? 0 : you.noise * (gap < 15 ? .16 : gap < 24 ? .05 : 0)), 0, 1.6);
     if (sees) { this.lastSeen = you.head.clone(); this.lost = 0; } else this.lost = (this.lost || 0) + dt;
+    if (this.rage && !you.safe) { this.seen = 1.6; this.lost = 0; this.lastSeen = you.head.clone(); this.met = true; if (this.state === 'away') this.wait = Math.min(this.wait, .4); if (['roam', 'search', 'stare', 'slip'].includes(this.state)) this.go('chase'); }
     this.wait -= dt; this.speed = 0; this.gaze = null; let want = 1;
 
     if (this.state === 'away') {

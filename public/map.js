@@ -140,6 +140,10 @@ export function buildMap() {
     // somebody's cup
     B.tube('metal', [L(-.52, .366, -.12), L(-.52, .46, -.12)], [.036, .042], 9, { solid: null }); }
 
+  /* the mods' rack, on the back wall */
+  const rack = v(STUMP.x, height(STUMP.x, STUMP.z + 2), STUMP.z + 2.3);
+  { const c = { cut: .4 }, P = (x, y, a, b, t = .05) => B.box('plank', rack.x + x, rack.y + y, rack.z + .02, a, b, t, c); P(0, .88, 1.74, .94, .06); P(-.91, .8, .1, 1.3, .09); P(.91, .78, .1, 1.26, .09); P(0, .385, 1.92, .09, .1); P(.01, 1.375, 1.96, .08, .1); }
+
   /* lodge */
   { const { x: X, z: Z } = LODGE, F = height(X, Z) + .32, W = 5, D = 4, Hh = 2.8; const w = (x, y, z, sx, sy, sz, o) => B.box('plank', X + x, F + y, Z + z, sx, sy, sz, o);
     w(0, -.4, 1.1, 10.2, .8, 10.4);                                                    // floor and porch
@@ -166,7 +170,7 @@ export function buildMap() {
   /* water tower */
   { const { x: X, z: Z } = TOWER, G0 = height(X, Z), D = 8.4; for (const a of [-1, 1]) for (const b of [-1, 1]) B.tube('metal', [v(X + a * 2.3, G0 - .5, Z + b * 2.3), v(X + a * 1.75, G0 + D, Z + b * 1.75)], [.16, .13], 6);
     for (const y of [1.2, 4.6]) for (const s of [1, -1]) { const k = 2.25 - y * .06, l = Math.hypot(k * 2, 3), an = Math.atan2(3, k * 2); B.box('metal', X, G0 + y + 1.5, Z + s * (k - .1), l, .08, .06, { rz: an }); B.box('metal', X, G0 + y + 1.5, Z + s * (k - .1), l, .08, .06, { rz: -an }); B.box('metal', X + s * (k - .1), G0 + y + 1.5, Z, .06, .08, l, { rx: an }); B.box('metal', X + s * (k - .1), G0 + y + 1.5, Z, .06, .08, l, { rx: -an }); }
-    B.box('plank', X, G0 + 4.4, Z, 4.1, .12, 4.1); B.box('plank', X, G0 + D, Z, 5.8, .14, 5.8);
+    B.box('metal', X, G0 + 4.4, Z, 4.1, .12, 4.1, { turn: false }); B.box('metal', X, G0 + D, Z, 5.8, .14, 5.8, { turn: false });
     for (let i = 0; i < 20; i++) B.box('metal', X, G0 + .4 + i * .43, Z + 3.05, .62, .06, .06); for (const s of [-.33, .33]) B.box('metal', X + s, G0 + 4.6, Z + 3.05, .06, 9.4, .06); for (const y of [2.5, 6.5]) B.box('metal', X, G0 + y, Z + 2.6, .06, .06, .9);
     const tank = 1.95; B.tube('plank', [v(X, G0 + D + .35, Z), v(X, G0 + D + 1.8, Z), v(X, G0 + D + 3.3, Z)], [tank, tank * 1.03, tank * .98], 12, { cap: 'shingle' }); B.tube('shingle', [v(X, G0 + D + 3.3, Z), v(X, G0 + D + 4.5, Z)], [tank + .25, .05], 12); for (const y of [.7, 1.8, 2.9]) B.tube('metal', [v(X, G0 + D + y, Z), v(X, G0 + D + y + .09, Z)], [tank * 1.05, tank * 1.05], 12);
     for (const s of [1, -1]) { B.box('metal', X + s * 2.85, G0 + D + .85, Z, .05, .05, 5.7); B.box('metal', X, G0 + D + .85, Z - 2.85, 5.7, .05, .05); B.box('metal', X + s * 1.65, G0 + D + .85, Z + 2.85, 2.4, .05, .05); for (const t of [-2.85, -1, 1, 2.85]) B.box('metal', X + s * 2.85, G0 + D + .45, Z + t, .05, .85, .05); }
@@ -218,7 +222,7 @@ export function buildMap() {
   for (let i = 0; i < 1500; i++) { const x = (rnd() * 2 - 1) * 40, z = (rnd() * 2 - 1) * 40; if (segDist(ROAD, x, z) < 1.7 || segDist(ROAD2, x, z) < 1.7 || Math.abs(z - ravine(x)) < 2.4 || Math.hypot(x, z - 33) < 4 || segDist(CAVE, x, z) < 3 || (Math.abs(x + 22) < 5.3 && z > -26.3 && z < -15.4) || noise(x / 6, z / 6) < .32) continue; const y = height(x, z) - .04, a = rnd() * PI, h = .3 + rnd() * .38, w = h * .62; for (const b of [a, a + PI / 2]) { const c = Math.cos(b) * w, s = Math.sin(b) * w, up = v(0, 1, 0), P = [v(x - c, y, z - s), v(x + c, y, z + s), v(x + c, y + h, z + s), v(x - c, y + h, z - s)]; B.tri('tuft', P[0], P[1], P[2], [0, 0], [1, 0], [1, 1], up, up, up); B.tri('tuft', P[0], P[2], P[3], [0, 0], [1, 1], [0, 1], up, up, up); } }
 
   B.solid.finish(); B.shade.finish();
-  return { B, glow, fuses, g0, gateTris, desk };
+  return { B, glow, fuses, g0, gateTris, desk, rack };
 }
 
 /* ---- light: moon, sky and lamps, worked out once per vertex ---- */
