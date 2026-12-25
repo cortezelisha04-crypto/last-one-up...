@@ -9,5 +9,9 @@ const G = {
 };
 const cache = {}; const dots = c => cache[c] ||= (G[c] || '').split(' ').flatMap((r, y) => [...r].flatMap((b, x) => b === '1' ? [[x, y]] : []));
 export const wide = (s, z = 1) => String(s).length * 6 * z - z;
+// real lettering, once it has loaded. HI: how many dots of picture there are for each unit it is laid out in
+export const HI = 4; let ready = false; export async function loadFonts() { try { const j = await (await fetch('./fonts.json')).json(); for (const k in j) { const f = new FontFace(k, Uint8Array.from(atob(j[k]), c => c.charCodeAt(0)).buffer); await f.load(); document.fonts.add(f); } ready = true; } catch (e) { } }
+export function hi(c, w, h) { c.width = w * HI; c.height = h * HI; c.getContext('2d').scale(HI, HI); return c; }
 // align: 0 left, .5 centre, 1 right
-export function write(g, s, x, y, color, z = 1, align = 0) { s = String(s).toUpperCase(); g.fillStyle = color; x = Math.round(x - wide(s, z) * align); for (const c of s) { for (const [a, b] of dots(c)) g.fillRect(x + a * z, y + b * z, z, z); x += 6 * z; } }
+export function write(g, s, x, y, color, z = 1, align = 0) { s = String(s).toUpperCase(); g.fillStyle = color; if (ready && (g.getTransform().a > 1.5 || z > 2)) { const st = g.face === 'LuoS', px = z * (st ? 9.6 : 11.4), W = wide(s, z) * 1.04; g.font = `${st ? '' : '700 '}${px}px ${g.face || 'LuoC'}`; g.textBaseline = 'alphabetic'; g.textAlign = 'left'; const w = g.measureText(s).width, k = Math.min(1, W / w); g.save(); g.translate(x - w * k * align, y + z * 7.4); g.scale(k, 1); g.fillText(s, 0, 0); g.restore(); return; }
+  x = Math.round(x - wide(s, z) * align); for (const c of s) { for (const [a, b] of dots(c)) g.fillRect(x + a * z, y + b * z, z, z); x += 6 * z; } }

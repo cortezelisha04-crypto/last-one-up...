@@ -6,17 +6,17 @@ const V = T.Vector3, Q = T.Quaternion, v = (x, y, z) => new V(x, y, z), rnd = (a
 
 const H = 48, N = 96;
 export class Nav {                                    // one-metre grid of places it can stand
-  constructor(w, ox = 0) {
-    this.ox = ox; this.h = new Float32Array(N * N); this.ok = new Uint8Array(N * N); this.w = w;
-    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const x = i - H + .5 + ox, z = j - H + .5, k = j * N + i, g = this.ground(x, z); this.h[k] = g;
-      this.ok[k] = g > (ox ? -12 : -6) && Math.max(Math.abs(x - ox), Math.abs(z)) < 39 && (ox || Math.hypot(x - STUMP.x, z - STUMP.z) > 4.8) && !w.touches(x, g + .62, z, .3) && !w.touches(x, g + 1.05, z, .28) ? 1 : 0; }
+  constructor(w, ox = 0, oz = 0, lim = 39) {
+    this.ox = ox; this.oz = oz; this.h = new Float32Array(N * N); this.ok = new Uint8Array(N * N); this.w = w;
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const x = i - H + .5 + ox, z = j - H + .5 + oz, k = j * N + i, g = this.ground(x, z); this.h[k] = g;
+      this.ok[k] = g > (ox ? -12 : -6) && Math.max(Math.abs(x - ox), Math.abs(z - oz)) < lim && (ox || oz || Math.hypot(x - STUMP.x, z - STUMP.z) > 4.2) && !w.touches(x, g + .62, z, .3) && !w.touches(x, g + 1.05, z, .28) ? 1 : 0; }
   }
   ground(x, z) { const w = this.w, a = w.ray(x, 14, z, 0, -1, 0, 30); let y = this.ox ? -19 : -9, from = 14, last = 99; // lowest surface with headroom
     if (!a) return y; for (let i = 0; i < 12; i++) { const q = w.ray(x, from, z, 0, -1, 0, 40); if (!q) break; const s = from - q.d; if (last - s >= 1.2 && !w.ray(x, s + .05, z, 0, 1, 0, 1.2) && (last > 90 || w.ray(x, s + .05, z, 0, 1, 0, last - s))) y = s;   // the last test keeps it out of the inside of boulders
       last = s; from = s - .02; } return y; }
-  cell(x, z) { return clamp(Math.floor(z + H), 0, N - 1) * N + clamp(Math.floor(x - this.ox + H), 0, N - 1); }
-  at(k) { return v(k % N - H + .5 + this.ox, this.h[k], Math.floor(k / N) - H + .5); }
-  near(x, z, r = 6) { let b = -1, bd = 1e9; const c = this.cell(x, z), ci = c % N, cj = Math.floor(c / N); for (let j = Math.max(0, cj - r); j <= Math.min(N - 1, cj + r); j++) for (let i = Math.max(0, ci - r); i <= Math.min(N - 1, ci + r); i++) if (this.ok[j * N + i]) { const d = (i - H + .5 + this.ox - x) ** 2 + (j - H + .5 - z) ** 2; if (d < bd) { bd = d; b = j * N + i; } } return b; }
+  cell(x, z) { return clamp(Math.floor(z - this.oz + H), 0, N - 1) * N + clamp(Math.floor(x - this.ox + H), 0, N - 1); }
+  at(k) { return v(k % N - H + .5 + this.ox, this.h[k], Math.floor(k / N) - H + .5 + this.oz); }
+  near(x, z, r = 6) { let b = -1, bd = 1e9; const c = this.cell(x, z), ci = c % N, cj = Math.floor(c / N); for (let j = Math.max(0, cj - r); j <= Math.min(N - 1, cj + r); j++) for (let i = Math.max(0, ci - r); i <= Math.min(N - 1, ci + r); i++) if (this.ok[j * N + i]) { const d = (i - H + .5 + this.ox - x) ** 2 + (j - H + .5 + this.oz - z) ** 2; if (d < bd) { bd = d; b = j * N + i; } } return b; }
   path(from, to) {
     const s = this.near(from.x, from.z), g = this.near(to.x, to.z, 8); if (s < 0 || g < 0) return null;
     const cost = new Float32Array(N * N).fill(1e9), prev = new Int32Array(N * N).fill(-1), heap = [[0, s]], gx = g % N, gz = Math.floor(g / N); cost[s] = 0;
@@ -30,17 +30,33 @@ export class Nav {                                    // one-metre grid of place
 }
 
 const SCALE = 1.12;
+// how much hair each of them has, and where
+export const COAT = {
+  coco: { id: 'coco', kit: true, n: 7, len: .042, dense: 118, tint: '1.', mask: '(t.r-t.g>.3&&t.g<.25?0.:mix(1.,.2,smoothstep(.34,.52,(t.r+t.g)*.5)))' },
+  brute: { id: 'brute', n: 8, len: .052, dense: 120, tint: 'vec3(.46,.40,.36)', mask: 'clamp(smoothstep(.0,.65,-vBn.z+vBn.y*.5+.1)*1.3*smoothstep(.3,.5,vn(vB*4.+3.)),0.,1.)*step(t.r-t.g*1.6,.1)' } };
 export class Monster {
   constructor(gltf, B, nav) {
     this.B = B; this.w = B.solid; this.nav = nav || new Nav(B.solid); this.root = new T.Group(); this.root.add(gltf.scene); this.root.scale.setScalar(SCALE); this.b = {};
     gltf.scene.traverse(o => { this.b[o.name] = o; if (o.isMesh) { o.frustumCulled = false; if (o.material.name === 'eyes') { this.eyes = o.material = new T.MeshBasicMaterial({ color: 0xdfe6dc, fog: false }); } else if (o.material.name === 'kit') this.kit = o.material = new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide }); else { this.hide = o.material = new T.MeshLambertMaterial(o.material.map ? { map: o.material.map, side: T.DoubleSide } : { vertexColors: true });      // skin with grain in it, square like everything else here, and a wet shine off the lamps
-        const grain = s => { s.vertexShader = 'varying vec3 vB;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vB=position;'); s.fragmentShader = 'varying vec3 vB;\nfloat gr(vec3 p){p=fract(p*vec3(.1031,.1030,.0973));p+=dot(p,p.yxz+33.33);return fract((p.x+p.y)*p.z);}\n' + s.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n { float d=1.-smoothstep(3.,11.,vViewPosition.z); float g=gr(floor(vB*150.)+7.)*.5+gr(floor(vB*54.)+3.)*.32+gr(floor(vB*21.))*.18; diffuseColor.rgb*=mix(1.,.58+.86*g,d); }').replace('#include <opaque_fragment>', ' { vec3 vd=normalize(vViewPosition); float f=pow(1.-max(0.,dot(normalize(normal),vd)),3.); outgoingLight+=diffuse*(.045*f)*(.4+gr(floor(vB*54.)+3.)); }\n#include <opaque_fragment>'); }; this.hide.onBeforeCompile = grain; this.grain = grain; const own = !!o.material.map; this.hide.customProgramCacheKey = () => own ? 'hide2' : 'hide'; } } });
+        this.vein ||= { value: 1 }; this.gore ||= { value: 0 }; this.aura ||= { value: new T.Vector4(0, 0, 0, 0) }; const grain = s => { s.uniforms.aura = this.aura; s.uniforms.gore = this.gore ||= { value: 0 }; s.uniforms.vein = this.vein ||= { value: 1 }; s.vertexShader = 'varying vec3 vB;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vB=position;'); s.fragmentShader = 'uniform vec4 aura;uniform float vein,gore;varying vec3 vB;\nfloat gr(vec3 p){p=fract(p*vec3(.1031,.1030,.0973));p+=dot(p,p.yxz+33.33);return fract((p.x+p.y)*p.z);}\nfloat vn(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(mix(gr(i),gr(i+vec3(1,0,0)),f.x),mix(gr(i+vec3(0,1,0)),gr(i+vec3(1,1,0)),f.x),f.y),mix(mix(gr(i+vec3(0,0,1)),gr(i+vec3(1,0,1)),f.x),mix(gr(i+vec3(0,1,1)),gr(i+vec3(1,1,1)),f.x),f.y),f.z);}\nfloat hS=0.;\n' + s.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n if(vViewPosition.z<12.){ float d=1.-smoothstep(4.,12.,vViewPosition.z); float a=vn(vB*vec3(34.,20.,34.)),b=vn(vB*95.+a*2.),c=vn(vB*210.); hS=a*.5+b*.34+c*.16; float v=1.-smoothstep(.0,.1,abs(vn(vB*17.+3.)-.5)); diffuseColor.rgb*=mix(1.,mix(.86+.28*hS,(.5+.95*hS)*(1.-.3*v),vein),d);  hS*=d; if(gore>0.){ float m=vn(vB*vec3(7.,8.,7.)+11.)*.62+vn(vB*24.)*.38,w=gore*(.38+.62*smoothstep(-.06,.22,vB.z)),q=smoothstep(0.,.09,m-(1.-w*.74)); diffuseColor.rgb=mix(diffuseColor.rgb,diffuse*vec3(.115,.0065,.005)*(.5+.9*a),q*.94); hS+=q*.5; } }').replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n { vec3 px=dFdx(-vViewPosition),py=dFdy(-vViewPosition); float hx=dFdx(hS),hy=dFdy(hS); vec3 r1=cross(py,normal),r2=cross(normal,px); float dt=dot(px,r1); normal=normalize(abs(dt)*normal-sign(dt)*(hx*r1+hy*r2)*.0011); }').replace('#include <opaque_fragment>', ' { vec3 vd=normalize(vViewPosition),nn=normalize(normal),vn2=normalize(vNormal)*(gl_FrontFacing?1.:-1.); float nv=max(0.,dot(nn,vd)),rim=1.-max(0.,dot(vn2,vd)),f=pow(1.-nv,3.); outgoingLight+=diffuse*(.05*f)*(.5+hS); vec3 hv=normalize(vd+normalize(vec3(.25,.9,.35))); outgoingLight+=diffuse*pow(max(0.,dot(nn,hv)),22.)*.09*(.35+hS); outgoingLight+=aura.rgb*aura.a*(pow(rim,4.6)*.5); }\n#include <opaque_fragment>'); }; if (o.material.map) { o.material.map.magFilter = T.LinearFilter; o.material.map.anisotropy = 4; } this.hide.onBeforeCompile = grain; this.grain = grain; const own = !!o.material.map; this.hide.customProgramCacheKey = () => own ? 'hide2' : 'hide'; } } });
     if (this.kit) { this.kit.onBeforeCompile = this.grain; this.kit.customProgramCacheKey = () => 'kit'; }
     this.root.updateMatrixWorld(true); const b = this.b;
     const L = (s, x) => { if (!this.hide.map) return new Limb(b['arm' + s], b['fore' + s], b['hand' + s], v(x * .86, -.51, 0), v(0, 0, -1), v(-x * .51, -.86, 0)); const p = k => b[k + s].getWorldPosition(v(0, 0, 0)), d = p('hand').sub(p('fore')).normalize(); return new Limb(b['arm' + s], b['fore' + s], b['hand' + s], d, v(0, 0, -1), v(d.y, -d.x, 0).multiplyScalar(x), true); }, G = (s, x) => new Limb(b['thigh' + s], b['shin' + s], b['foot' + s], v(0, -1, 0), v(0, 0, 1));
     this.limbs = [{ k: L('L', 1), s: 1, arm: true }, { k: G('R', -1), s: -1 }, { k: L('R', -1), s: -1, arm: true }, { k: G('L', 1), s: 1 }];
     this.pos = v(0, 0, 0); this.f = v(0, 0, 1); this.u = v(0, 1, 0); this.crawl = 0; this.speed = 0; this.vel = v(0, 0, 0); this.jaw = .06; this.t = 0; this.headQ = new Q(); this.tint = new T.Color(.2, .2, .2); this.reset();
   }
+  // real fur: the same skin again and again, each a little further out and with less left of it
+  fur(o) {
+    const src = []; this.root.traverse(m => { if (m.isSkinnedMesh && (m.material === this.hide || o.kit && m.material === this.kit)) src.push(m); }); const E = [new T.Vector4(0, -9, 0, 0), new T.Vector4(0, -9, 0, 0)]; this.root.traverse(m => { if (!m.isMesh || m.material !== this.eyes) return; const P = m.geometry.attributes.position, c = [new T.Box3(), new T.Box3()], q = v(0, 0, 0); for (let i = 0; i < P.count; i++) { q.fromBufferAttribute(P, i); c[q.x > 0 ? 0 : 1].expandByPoint(q); } c.forEach((b, i) => { if (b.isEmpty()) return; const g = b.getCenter(v(0, 0, 0)), z = b.getSize(v(0, 0, 0)); E[i].set(g.x, g.y, g.z, Math.max(z.x, z.y) * .5); }); }); this.coat_ = []; const G = this.gore ||= { value: 0 };
+    for (const base of o.kit && this.kit ? [this.hide, this.kit] : [this.hide]) for (let i = 1; i <= o.n; i++) { const k = i / o.n, mat = new T.MeshLambertMaterial(base.map ? { map: base.map } : { vertexColors: true }); mat.color = base.color; mat.onBeforeCompile = s => { Object.assign(s.uniforms, { gore: G, eY: { value: E }, kF: { value: k }, lF: { value: o.len } }); s.vertexShader = 'uniform float kF,lF;varying vec3 vB,vBn;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vB=position;vBn=normal; transformed+=normal*lF*kF+vec3(0.,-1.,0.)*lF*kF*kF*.45;'); s.fragmentShader = `uniform float kF,gore;uniform vec4 eY[2];varying vec3 vB,vBn;
+float h1(vec3 p){p=fract(p*vec3(.1031,.1030,.0973));p+=dot(p,p.yxz+33.33);return fract((p.x+p.y)*p.z);}
+float vn(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(mix(h1(i),h1(i+vec3(1,0,0)),f.x),mix(h1(i+vec3(0,1,0)),h1(i+vec3(1,1,0)),f.x),f.y),mix(mix(h1(i+vec3(0,0,1)),h1(i+vec3(1,0,1)),f.x),mix(h1(i+vec3(0,1,1)),h1(i+vec3(1,1,1)),f.x),f.y),f.z);}
+` + s.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+ { vec3 t=diffuseColor.rgb/max(diffuse,vec3(.001)); float len=${o.mask}; for(int i=0;i<2;i++){ vec3 e=vB-eY[i].xyz; len*=smoothstep(1.02,1.5,length(e.xy)/max(eY[i].w,.001)+step(e.z,-eY[i].w*2.2)*9.); } vec3 g=vB*${o.dense.toFixed(1)}+vec3(0.,kF*.9,0.),c=floor(g),f=fract(g)-.5; float r=h1(c),tuft=vn(vB*21.); len*=.55+.6*tuft; if(kF>len*(.35+.65*r)) discard; vec3 q=f-(vec3(h1(c+7.),h1(c+3.),h1(c+11.))-.5)*.5; if(length(q)>.62*(1.-kF*.55)) discard;
+ diffuseColor.rgb*=${o.tint}*mix(.5,1.32,kF)*(.72+.5*h1(c+19.)); if(gore>0.){ float m=vn(vB*vec3(7.,8.,7.)+11.)*.62+vn(vB*24.)*.38,w=gore*(.38+.62*smoothstep(-.06,.22,vB.z)),z=smoothstep(0.,.09,m-(1.-w*.74)); diffuseColor.rgb=mix(diffuseColor.rgb,diffuse*vec3(.13,.008,.006),z*.92); } }`); }; mat.customProgramCacheKey = () => 'fur' + o.id + !!base.map;
+      for (const m of src) { if (m.material !== base) continue; const c = new T.SkinnedMesh(m.geometry, mat); c.bind(m.skeleton, m.bindMatrix); c.frustumCulled = false; c.position.copy(m.position); c.quaternion.copy(m.quaternion); c.scale.copy(m.scale); m.parent.add(c); this.coat_.push([c, i]); } } this.coatN = o.n; }
+  // only as much of it as you could make out from there
+  groom(eye) { if (!this.coat_) return; const d = this.root.visible ? this.pos.distanceTo(eye) : 99, n = d < 3.2 ? this.coatN : d < 6 ? Math.ceil(this.coatN * .6) : d < 10 ? 2 : 0; if (n === this.gN) return; this.gN = n; for (const [c, i] of this.coat_) c.visible = n === this.coatN ? true : n ? i % Math.round(this.coatN / n) === 0 && i / Math.round(this.coatN / n) <= n : false; }
   reset() { this.fuses = 0; this.met = false; this.nerve = 0; this.sleep(rnd(16, 24)); }
   sleep(s) { this.state = 'away'; this.wait = s; this.root.visible = false; this.seen = 0; this.path = null; }
   place(p, face) { this.pos.copy(p); if (face) this.f.copy(face).setY(0).normalize(); this.u.set(0, 1, 0); this.limbs.forEach(l => { l.p = null; l.sw = 0; }); this.root.visible = true; this.pose(1e-3); }
@@ -51,12 +67,21 @@ export class Monster {
   // you = { head, noise, look, safe }
   think(dt, you) {
     const p = this.pos, d = you.head.clone().sub(p), flat = Math.hypot(d.x, d.z), eye = this.root.visible ? this.headPos() : p.clone().setY(p.y + 1.5), gap = eye.distanceTo(you.head);
+    { const o = this.wasAt; this.hv ||= v(0, 0, 0); if (o && this.wasId === you.id && dt > .001) { const q = you.head.clone().sub(o).divideScalar(dt); if (q.lengthSq() < 200) this.hv.lerp(q, Math.min(1, dt * 4)); else this.hv.set(0, 0, 0); } this.wasAt = you.head.clone(); this.wasId = you.id; }
     const watched = gap < 45 && you.look.dot(eye.clone().sub(you.head).normalize()) > .6 && this.los(you.head, eye, true);
     const ahead = this.f.x * d.x + this.f.z * d.z > flat * -.15 || gap < 3.5, sees = !you.safe && ahead && gap < 26 && this.los(eye, you.head, true);
     this.seen = clamp(this.seen + (sees ? dt * (gap < 9 ? 3.5 : 1.3 * (1.3 - gap / 30)) : -dt * .25) + (you.safe ? 0 : you.noise * (gap < 15 ? .16 : gap < 24 ? .05 : 0)), 0, 1.6);
     if (sees) { this.lastSeen = you.head.clone(); this.lost = 0; } else this.lost = (this.lost || 0) + dt;
     if (this.rage && !you.safe) { this.seen = 1.6; this.lost = 0; this.lastSeen = you.head.clone(); this.met = true; if (this.state === 'away') this.wait = Math.min(this.wait, .4); if (['roam', 'search', 'stare', 'slip'].includes(this.state)) this.go('chase'); }
-    this.wait -= dt; this.speed = 0; this.gaze = null; let want = 1;
+    this.wait -= dt; this.speed = 0; this.gaze = null; let want = 1; this.cool = (this.cool ?? 4) - dt; this.charge = Math.max(0, (this.charge || 0) - dt);
+    // busy with a door
+    if (this.state === 'door') { const o = this.doors?.guide(this); if (!o) { this.door = null; this.reach = null; this.jawTo = undefined; this.go(this.lastSeen ? 'chase' : 'roam'); this.lost = 0; if (this.lastSeen) this.seen = Math.max(this.seen, 1.2); return; } p.x += (o.pos.x - p.x) * Math.min(1, dt * 14); p.z += (o.pos.z - p.z) * Math.min(1, dt * 14); this.face(o.f, dt * 12); this.crawl += (o.crawl - this.crawl) * Math.min(1, dt * 9); this.gaze = o.gaze; this.cool = Math.max(this.cool, 1); return; }
+    // the driller goes under and comes up somewhere closer
+    if (this.state === 'dig') { const t = 1.7 - this.wait, to = this.digTo; if (t < .75) p.y -= dt * 3.2; else if (t < .85) { p.copy(to); p.y -= 2.4; this.face(you.head.clone().sub(p), 9); } else p.y = Math.min(to.y, p.y + dt * 3.2); this.limbs.forEach(l => { l.p = null; }); if (this.wait < 0) { p.y = to.y; this.go('chase'); } this.crawl += (.2 - this.crawl) * Math.min(1, dt * 5); return; }
+    if (this.state === 'chase' && !you.safe && this.cool < 0) {
+      if (this.big && sees && gap > 3.5 && gap < 15) { this.charge = 1.5; this.cool = 7; }                                              // the brute puts its head down and runs
+      else if (this.slow && gap > 7) { const a = Math.atan2(-you.look.x, -you.look.z) + rnd(-1, 1), k = this.nav.near(you.head.x + Math.sin(a) * 4.5, you.head.z + Math.cos(a) * 4.5, 3); this.cool = 5; if (k >= 0) { const q = this.nav.at(k); if (q.distanceTo(you.head) > 3 && Math.abs(q.y - you.head.y) < 3) { this.digTo = q; this.cool = 13; this.go('dig', 1.7); return; } } }
+      else if (this.gallop && sees && gap > 3 && gap < 7.5 && Math.abs(d.y) < 3) { this.cool = 3.5; this.leap(you.head); return; } }           // coco jumps at you
 
     if (this.state === 'away') {
       if (this.wait > 0 || you.safe) return;
@@ -79,7 +104,11 @@ export class Monster {
     } else if (this.state === 'chase') {
       this.gaze = you.head; if (you.safe) { this.seen = 0; this.go(gap > 7 ? 'stare' : 'slip', 5); return; }
       if (this.lost > 4.5) { this.tries = 0; this.goal = this.lastSeen; this.go('search', 14); return; }
-      const target = this.lost > .8 ? this.lastSeen : you.head, up = target.y - this.nav.h[this.nav.cell(target.x, target.z)];
+      // it runs to where you are going to be. the crawler never comes straight at you
+      const aim = you.head.clone(); if (gap > 2.4) aim.addScaledVector(this.hv.clone().setY(0), Math.min(.75, gap * .07)); if (this.swift && gap > 5.5) aim.add(v(-d.z, 0, d.x).normalize().multiplyScalar(Math.sin(this.t * 1.55) * Math.min(3, gap * .22)));
+      // a lamp full in the face: the crawler and coco slow right down, the big ones only get angrier
+      if (you.lit && watched && gap < 13) { if (this.big || this.slow) this.cool = Math.min(this.cool, 1.2); else if ((this.bored ?? 0) < 3.5) { this.daze = .25; this.bored = (this.bored ?? 0) + dt; } } else this.bored = Math.max(0, (this.bored ?? 0) - dt * .6); this.daze = Math.max(0, (this.daze || 0) - dt);
+      const target = this.lost > .8 ? this.lastSeen : this.nav.ok[this.nav.cell(aim.x, aim.z)] ? aim : you.head, up = target.y - this.nav.h[this.nav.cell(target.x, target.z)];
       if (up > 1.9) {                                               // you went up. so does it.
         let best = null, bd = 6.5; for (const c of this.B.climbs) { const q = Math.hypot(c.x - target.x, c.z - target.z); if (q < bd) { bd = q; best = c; } }
         if (best) { const n = best.nx === undefined ? v(p.x - best.x, 0, p.z - best.z).normalize() : v(best.nx, 0, best.nz), at = v(best.x, 0, best.z).addScaledVector(n, (best.r || .1) + .18), q = Math.hypot(at.x - p.x, at.z - p.z); if (q < 1.7) { this.anchor = { at, n }; this.go('climb', 9); } else this.walk(dt, at, 4.6 + this.fuses * .12); }
@@ -87,8 +116,8 @@ export class Monster {
       } else if (flat < 7 && Math.abs(d.y) < 2 && this.nav.clear(p, target)) this.step(dt, d, 5 + this.fuses * .15); else this.walk(dt, target, 4.8 + this.fuses * .15);
     } else if (this.state === 'climb') {
       this.gaze = you.head; const { at, n } = this.anchor; this.f.lerp(v(0, 1, 0), dt * 7).normalize(); this.u.lerp(n, dt * 7).normalize(); p.x += (at.x - p.x) * Math.min(1, dt * 7); p.z += (at.z - p.z) * Math.min(1, dt * 7);
-      const dy = you.head.y - .9 - p.y; if (dy > .1) { this.speed = 2.1; p.y += Math.min(dy, 2.1 * dt); }
-      if (gap < 4.2 && Math.abs(you.head.y - eye.y) < 1.4 && this.los(eye, you.head)) this.leap(you.head); else if (this.wait < 0 || you.safe || dy < -2.5 || flat > 11) this.leap(p.clone().addScaledVector(n, 1.2));
+      const dy = you.head.y - .9 - p.y; if (dy > .1) { const up_ = this.swift ? 4.6 : 2.1; this.speed = up_; p.y += Math.min(dy, up_ * dt); }
+      if (gap < (this.swift ? 5.6 : 4.2) && Math.abs(you.head.y - eye.y) < (this.swift ? 2 : 1.4) && this.los(eye, you.head)) this.leap(you.head); else if (this.wait < 0 || you.safe || dy < -2.5 || flat > 11) this.leap(p.clone().addScaledVector(n, 1.2));
     } else if (this.state === 'air') {
       this.gaze = you.head; this.vel.y -= 11 * dt; this.f.lerp(v(this.vel.x, 0, this.vel.z).setLength(1), dt * 6).normalize(); this.u.lerp(v(0, 1, 0), dt * 6).normalize();
       const step = this.vel.clone().multiplyScalar(dt), L = step.length(), hit = L > 1e-6 && this.w.ray(p.x, p.y + .3, p.z, step.x / L, step.y / L, step.z / L, L + .3);
@@ -103,8 +132,8 @@ export class Monster {
   }
   bites(head) { const c = this.b.chest.getWorldPosition(v(0, 0, 0)); return this.root.visible && ['chase', 'climb', 'air', 'perch'].includes(this.state) && Math.min(this.headPos().distanceTo(head), c.distanceTo(head)) < 1.2 && this.los(c, head); }
   // online: one player's game runs it, everyone else copies
-  pack() { const r = q => q.toArray().map(k => Math.round(k * 100) / 100); return [this.root.visible ? 1 : 0, this.state, r(this.pos), r(this.f), r(this.u), Math.round(this.crawl * 50) / 50, Math.round(this.speed * 10) / 10, this.gaze ? r(this.gaze) : 0]; }
-  copy(d, dt) { const [vis, st, p, f, u, c, sp, g] = d, k = Math.min(1, dt * 11), P = v(...p); if (!vis) { this.root.visible = false; return; } if (!this.root.visible || P.distanceTo(this.pos) > 6) this.place(P, null); if (st !== this.state) { this.wait = 3; this.state = st; } this.wait -= dt; this.pos.lerp(P, k); this.f.lerp(v(...f), k).normalize(); this.u.lerp(v(...u), k).normalize(); this.crawl += (c - this.crawl) * k; this.speed = sp; this.gaze = g ? v(...g) : null; }
+  pack() { const r = q => q.toArray().map(k => Math.round(k * 100) / 100); return [this.root.visible ? 1 : 0, this.state, r(this.pos), r(this.f), r(this.u), Math.round(this.crawl * 50) / 50, Math.round(this.speed * 10) / 10, this.gaze ? r(this.gaze) : 0, this.state === 'door' && this.door ? this.door.i : -1]; }
+  copy(d, dt) { const [vis, st, p, f, u, c, sp, g, di] = d, k = Math.min(1, dt * 11), P = v(...p); if (!vis) { this.root.visible = false; return; } if (!this.root.visible || P.distanceTo(this.pos) > 6) this.place(P, null); if (st !== this.state) { this.wait = 3; this.state = st; } this.doorI = di; if (st === 'door') this.door = this.doors?.l[di] || null; this.wait -= dt; this.pos.lerp(P, k); this.f.lerp(v(...f), k).normalize(); this.u.lerp(v(...u), k).normalize(); this.crawl += (c - this.crawl) * k; this.speed = sp; this.gaze = g ? v(...g) : null; }
   leap(to) { const p = this.pos, t = .55; this.vel.set((to.x - p.x) / t, clamp((to.y - .7 - p.y) / t + 5.5 * t, 1, 7), (to.z - p.z) / t); const h = Math.hypot(this.vel.x, this.vel.z); if (h > 9) { this.vel.x *= 9 / h; this.vel.z *= 9 / h; } this.go('air'); }
   face(d, k) { const t = v(d.x, 0, d.z); if (t.lengthSq() < 1e-4) return; t.normalize(); if (t.dot(this.f) < -.95) t.add(v(this.f.z, 0, -this.f.x).multiplyScalar(.4)); this.f.setY(0).lerp(t, Math.min(1, k)).normalize(); this.u.set(0, 1, 0); }
   walk(dt, to, sp) {
@@ -113,7 +142,7 @@ export class Monster {
     for (let i = Math.min(4, this.path.length - 1); i > 0; i--) if (this.nav.clear(this.pos, this.path[i])) { this.path.splice(0, i); break; }
     if (this.path.length) this.step(dt, this.path[0].clone().sub(this.pos), sp);
   }
-  step(dt, d, sp) { this.face(d, dt * (sp > 3 ? 9 : 4)); const l = Math.hypot(d.x, d.z); if (l < .05) return; const m = Math.min(l, sp * dt); this.speed = sp; this.pos.x += d.x / l * m; this.pos.z += d.z / l * m;
+  step(dt, d, sp) { if (this.doors?.block(this, d)) return; if (this.charge > 0) sp *= 1.8; if (this.daze > 0) sp *= .55; if (this.slow) sp *= .5; else if (this.gallop) sp *= 1.12; this.face(d, dt * (sp > 3 ? 9 : 4)); const l = Math.hypot(d.x, d.z); if (l < .05) return; const m = Math.min(l, sp * dt); this.speed = sp; this.pos.x += d.x / l * m; this.pos.z += d.z / l * m;
     const g = this.w.ray(this.pos.x, this.pos.y + .95, this.pos.z, 0, -1, 0, 3.5); const y = g ? this.pos.y + .95 - g.d : this.nav.h[this.nav.cell(this.pos.x, this.pos.z)]; this.pos.y += (y - this.pos.y) * Math.min(1, dt * 11); }
 
   // moves that were animated by hand: idle, walk, run, kill. whatever they do not cover (climbing, leaping, a player's own arms) is worked out as usual
@@ -126,6 +155,7 @@ export class Monster {
     M.bones.forEach((b, n) => { const a = A + 3 + n * 4, q = B + 3 + n * 4, t = new Q(d[a], d[a + 1], d[a + 2], d[a + 3]).normalize().slerp(new Q(d[q], d[q + 1], d[q + 2], d[q + 3]).normalize(), u); this.mq[n].slerp(face.clone().multiply(t), e); setWorld(this.b[b], this.mq[n]); }); this.limbs.forEach(l => { l.p = null; l.sw = 0; }); this.b.head.getWorldQuaternion(this.headQ);
   }
   pose(dt) {
+    if (this.state === 'door' && this.doors) { this.door ||= this.doors.l[this.doorI] || null; const o = this.doors.guide(this); if (o) { this.reach = o.hands; this.jawTo = o.jaw; this.byDoor = true; } } else if (this.byDoor) { this.byDoor = false; this.door = null; this.reach = null; this.jawTo = undefined; }
     { const m = this.which(); if (m) { this.t += dt; this.play(m, dt); return; } this.mv = null; }
     this.t += dt; const c = this.crawl, f = this.f.clone(), u = this.u.clone(); u.addScaledVector(f, -u.dot(f)).normalize(); const r = new V().crossVectors(u, f), S = SCALE, t = this.t, run = Math.min(1, this.speed / 5);
     const pitch = .1 + 1.2 * c + (this.runner && c < .55 ? .16 * run : 0), bob = Math.sin(t * 11) * .035 * run * c + (this.runner && c < .55 ? Math.abs(Math.sin(t * (6.5 + this.speed * .9))) * .07 * run : 0), tall = (.99 - .33 * c + bob) * S, cp = Math.cos(pitch), sp = Math.sin(pitch), sway = Math.sin(t * .8) * .035 * (1 - c);
@@ -135,17 +165,19 @@ export class Monster {
     const breathe = Math.sin(t * 1.7) * .02; b.spine.rotation.set(.12 - .2 * c + breathe, Math.sin(t * 5.5) * .06 * run, 0); b.chest.rotation.set(.16 - .15 * c - breathe, 0, 0); b.neck.rotation.set(-pitch * .42, 0, 0); b.head.rotation.set(-pitch * .42, 0, 0); b.hips.updateMatrixWorld(true);
     const rest = b.head.getWorldQuaternion(new Q()); let aim = rest;
     if (this.gaze) { const d = this.gaze.clone().sub(this.headPos()).normalize(), side = new V().crossVectors(v(0, 1, 0), d), top = new V().crossVectors(d, side).normalize(); aim = frame(top, d); const a = rest.angleTo(aim); if (a > 1.35) aim = rest.clone().slerp(aim, 1.35 / a); if (this.state === 'stare') aim.multiply(new Q().setFromAxisAngle(v(0, 0, 1), .42 * Math.min(1, Math.max(0, 3 - this.wait) / 3))); }
-    this.headQ.slerp(aim, Math.min(1, dt * 6)); setWorld(b.head, this.headQ);
-    const wantJaw = this.jawTo ?? (this.state === 'stare' ? .02 : ['chase', 'air', 'perch', 'climb'].includes(this.state) ? .42 : .1); this.jaw += (wantJaw - this.jaw) * Math.min(1, dt * 7); b.jaw.rotation.x = this.jaw + breathe;
+    this.headQ.slerp(aim, Math.min(1, dt * 6)); { this.tick_ = (this.tick_ ?? 2) - dt; if (this.tick_ < 0) { this.tick_ = this.jerk > 0 ? rnd(.05, .16) : rnd(.8, 5); this.jerk = Math.random() < .6 ? rnd(2, 6) | 0 : 0; this.tw = this.jerk ? new Q().setFromEuler(new T.Euler(rnd(-.18, .1), rnd(-.35, .35), rnd(-.55, .55))) : new Q(); this.jerk--; } this.twN = (this.twN || new Q()).slerp(this.tw || new Q(), Math.min(1, dt * 26)); setWorld(b.head, this.state === 'scare' || this.gallop ? this.headQ : this.headQ.clone().multiply(this.twN)); }      // its neck does not work like yours
+    const wantJaw = this.jawTo ?? (this.state === 'stare' ? .02 : ['chase', 'air', 'perch', 'climb'].includes(this.state) ? this.gallop ? .26 : .62 + Math.sin(t * 23) * .06 : this.gallop ? .02 : .12); this.jaw += (wantJaw - this.jaw) * Math.min(1, dt * 7); b.jaw.rotation.x = this.jaw + breathe;
     const drift = f.clone().multiplyScalar(this.speed), hold = this.state === 'air';
+    this.gp = ((this.gp || 0) + dt * (7 + this.speed * 1.1)) % 6.2832;
     this.limbs.forEach((l, i) => {
       const home = this.pos.clone().addScaledVector(r, l.s * (l.arm ? .4 : .24 + .1 * c) * S).addScaledVector(f, (l.arm ? .78 * c : -.5 * c) * S); let o = home.clone();
       const q = this.w.ray(home.x + u.x * .9, home.y + u.y * .9, home.z + u.z * .9, -u.x, -u.y, -u.z, 2.1); if (q) o.addScaledVector(u, .9 - q.d); if (!l.p || l.p.distanceTo(o) > 2.2 || hold) { l.p = o.clone(); l.sw = 0; }
-      const stride = .16 + .1 * this.speed, dur = clamp(.34 - this.speed * .045, .1, .3), mate = this.limbs[(i + 1) % 4], mate2 = this.limbs[(i + 3) % 4];
+      const lazy = this.gallop && !l.arm ? 1.9 : 1, stride = (.16 + .1 * this.speed), dur = clamp(.34 - this.speed * .045, .1, .3), mate = this.limbs[(i + 1) % 4], mate2 = this.limbs[(i + 3) % 4];
       if (!l.sw && l.p.distanceTo(o) > stride && !(mate.sw || mate2.sw)) { l.sw = 1e-4; l.a = l.p.clone(); } 
-      let foot = l.p.clone(); if (l.sw) { l.sw += dt / dur; const to = o.clone().addScaledVector(drift, dur * .75), k = Math.min(1, l.sw), e = k * k * (3 - 2 * k); foot = l.a.clone().lerp(to, e).addScaledVector(u, Math.sin(k * Math.PI) * (.1 + .1 * run)); if (l.sw >= 1) { l.sw = 0; l.p = to; } }
+      let foot = l.p.clone(); const gal = this.gallop && !l.arm ? clamp((this.speed - 2.8) / 1.6, 0, 1) : 0; if (l.sw) { l.sw += dt / dur; const to = o.clone().addScaledVector(drift, dur * .75), k = Math.min(1, l.sw), e = k * k * (3 - 2 * k); foot = l.a.clone().lerp(to, e).addScaledVector(u, Math.sin(k * Math.PI) * (.1 + .1 * run) * (lazy > 1 ? .45 : 1)); if (l.sw >= 1) { l.sw = 0; l.p = to; } }
       if (l.arm) { const sh = l.k.b[0].getWorldPosition(v(0, 0, 0)), hang = sh.clone().addScaledVector(u, -1.2 * S).addScaledVector(f, .14 + Math.sin(t * .9 + i) * .03).addScaledVector(r, l.s * .13), g = foot.clone().addScaledVector(u, .07); let tg = g.lerp(hang, 1 - Math.min(1, c * 1.6)); const go = this.runner && c < .55 && (!this.reach || this.jog) ? Math.min(1, this.speed / 3.2) : 0, ph = Math.sin(t * (6.5 + this.speed * .9) + (l.s > 0 ? 0 : Math.PI)); if (go) { const pick = l.s < 0, a = sh.clone().addScaledVector(u, (-.62 + .2 * Math.max(0, ph) + (pick ? .16 : 0)) * S).addScaledVector(f, (.16 + ph * .5) * S).addScaledVector(r, l.s * (.1 - .1 * Math.max(0, ph)) * S); tg.lerp(a, go); } else if (this.reach) tg = this.reach[i ? 1 : 0].p.clone();
         l.k.solve(tg, u.clone().multiplyScalar(.75 * c).addScaledVector(f, -.55).addScaledVector(r, l.s * (.5 + .4 * c)), go ? frame(f.clone().multiplyScalar(.8 + ph * .3).addScaledVector(u, .25 + ph * .5), r.clone().multiplyScalar(-l.s)) : this.reach ? frame(this.reach[i ? 1 : 0].dir, this.reach[i ? 1 : 0].palm) : c > .5 ? frame(f.clone().addScaledVector(r, l.s * .25), u.clone().negate()) : frame(u.clone().negate().addScaledVector(f, .15), r.clone().multiplyScalar(-l.s))); }
+      else if (this.gallop && !hold && this.state !== 'climb') { const ph = this.gp + (l.s > 0 ? 0 : .7), to = o.clone().addScaledVector(f, (Math.sin(ph) * .62 - .12) * S).addScaledVector(u, Math.max(0, Math.cos(ph)) * .42 * S); foot.lerp(o, .68 * (1 - gal)).lerp(to, gal); l.k.solve(foot.addScaledVector(u, .075 * S), f.clone().addScaledVector(u, .5 * c).addScaledVector(r, l.s * .35), null); setWorld(l.k.b[2], frame(u.clone().addScaledVector(f, Math.min(0, Math.sin(ph)) * -.9 * gal), f)); }
       else l.k.solve(foot.clone().addScaledVector(u, .075 * S), f.clone().addScaledVector(u, .5 * c).addScaledVector(r, l.s * .55 * c), null), setWorld(l.k.b[2], frame(u, f));
     });
   }

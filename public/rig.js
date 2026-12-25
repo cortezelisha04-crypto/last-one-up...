@@ -1,6 +1,6 @@
 // Bending arms and legs to reach a point, and the player's ape.
 import * as T from 'three';
-import { write } from './font.js';
+import { write, hi } from './font.js';
 const V = T.Vector3, Q = T.Quaternion, v = (x, y, z) => new V(x, y, z);
 
 export function frame(dir, pole) {            // rotation whose Y runs along dir and whose Z leans toward pole
@@ -32,21 +32,26 @@ export class Limb {
 
 const SC = .205, FINGERS = ['thumb', 'one', 'two'];
 export const furColor = c => new T.Color().setRGB(...c.map(k => .07 + k / 9 * .88), T.SRGBColorSpace);
+// up close the coat has strands in it, and the edge of it catches light
+const coat = (m, k) => { m.onBeforeCompile = s => { s.vertexShader = 'varying vec3 vB;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vB=position;'); s.fragmentShader = 'varying vec3 vB;\nfloat gr(vec3 p){p=fract(p*vec3(.1031,.1030,.0973));p+=dot(p,p.yxz+33.33);return fract((p.x+p.y)*p.z);}\nfloat vn(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(mix(gr(i),gr(i+vec3(1,0,0)),f.x),mix(gr(i+vec3(0,1,0)),gr(i+vec3(1,1,0)),f.x),f.y),mix(mix(gr(i+vec3(0,0,1)),gr(i+vec3(1,0,1)),f.x),mix(gr(i+vec3(0,1,1)),gr(i+vec3(1,1,1)),f.x),f.y),f.z);}\nfloat hS=.5;\n' + s.fragmentShader
+  .replace('#include <color_fragment>', `#include <color_fragment>\n if(vViewPosition.z<7.){ float d=1.-smoothstep(2.5,7.,vViewPosition.z),w=vn(vB*vec3(5.,3.,5.)+7.); vec3 q=vB+(w-.5)*.12; float a=vn(q*${k ? 'vec3(34.,8.,34.)' : 'vec3(26.)'}),b=vn(q*${k ? 'vec3(80.,17.,80.)' : 'vec3(70.)'}); hS=mix(.5,a*.6+b*.4,d); diffuseColor.rgb*=mix(1.,${k ? '.5+1.*hS' : '.78+.44*hS'},d)*(.9+.2*w); }`)
+  .replace('#include <opaque_fragment>', `{ float f=1.-max(0.,dot(normalize(vNormal),normalize(vViewPosition))); f*=f*f; outgoingLight+=(outgoingLight*1.1+diffuseColor.rgb*.02)*f*(.4+1.2*hS)*${k ? '1.' : '.4'}; }\n#include <opaque_fragment>`); }; m.customProgramCacheKey = () => 'coat' + k; return m; };
 export class Ape {
   constructor(scene, tex) {
     this.root = new T.Group(); this.root.add(scene); this.root.scale.setScalar(SC); this.mats = {}; const b = this.b = {};
     scene.traverse(o => { b[o.name] = o; if (!o.isMesh) return; o.frustumCulled = false; const n = o.material.name;
-      o.material = n === 'glint' ? new T.MeshBasicMaterial({ color: 0xffffff }) : new T.MeshLambertMaterial({ map: n === 'face' ? tex.face : n === 'eye' ? null : tex.fur }); this.mats[n] = { m: o.material, base: new T.Color() }; });
+      o.material = n === 'glint' ? new T.MeshBasicMaterial({ color: 0xffffff }) : n === 'eye' ? new T.MeshLambertMaterial() : coat(new T.MeshLambertMaterial({ map: n === 'face' ? tex.face : tex.fur }), n === 'fur' || n === 'belly' ? 1 : 0); this.mats[n] = { m: o.material, base: new T.Color() }; });
     this.root.updateMatrixWorld(true); this.tint = new T.Color(1, 1, 1);
     this.arms = [['L', 1], ['R', -1]].map(([s, x]) => new Limb(b['arm' + s], b['fore' + s], b['hand' + s], v(x, 0, 0), v(0, 0, -1), v(0, -1, 0), true));
-    this.belt = new T.Group(); this.root.add(this.belt); this.t = Math.random() * 9; this.blink = 2; this.ear = 0; this.curl = [0, 0]; this.sway = v(0, 0, 0); this.headQ = new Q();
-    const c = document.createElement('canvas'); c.width = 128; c.height = 32; this.tag = c; const t = this.tagTex = new T.CanvasTexture(c); t.magFilter = T.NearestFilter; t.colorSpace = T.SRGBColorSpace;
+    this.belt = new T.Group(); this.root.add(this.belt); this.t = Math.random() * 9; this.blink = 2; this.ear = 0; this.curl = [0, 1].map(() => [0, 0, 0]); this.sway = v(0, 0, 0); this.headQ = new Q();
+    const c = document.createElement('canvas'); hi(c, 128, 32); this.tag = c; const t = this.tagTex = new T.CanvasTexture(c); t.magFilter = T.LinearFilter; t.colorSpace = T.SRGBColorSpace;
     const bent = new T.PlaneGeometry(.92, .23, 8, 1), bp = bent.attributes.position; for (let i = 0; i < bp.count; i++) bp.setZ(i, -.55 * bp.getX(i) ** 2);      // follows the curve of the chest
     this.plate = new T.Mesh(bent, new T.MeshBasicMaterial({ map: t, transparent: true, alphaTest: .4 })); this.plate.position.set(0, .02, .775); this.plate.rotation.x = -.22; b.chest.add(this.plate); this.color([4, 2, 1]);
   }
   color(c) { const f = furColor(c), h = {}; f.getHSL(h); const M = this.mats; M.fur.base.copy(f).multiplyScalar(1.25); M.face.base.setHSL(h.h, h.s * .25, .30); M.belly.base.setHSL(h.h, h.s * .3, .17); M.skin.base.setHSL(h.h, h.s * .25, .15); M.eye.base.set(0x120e0c); M.glint.base.set(0xffffff); this.shade(this.tint); }
   name(s) { const g = this.tag.getContext('2d'), z = s.length > 9 ? 1 : s.length > 6 ? 2 : 3; g.clearRect(0, 0, 128, 32); write(g, s, 64, 16 - z * 4, '#e9e2d0', z, .5); this.tagTex.needsUpdate = true; }
   shade(c) { this.tint.copy(c); for (const k in this.mats) this.mats[k].m.color.copy(this.mats[k].base).multiply(c); this.plate?.material.color.copy(c).multiplyScalar(1.1); }
+  tip(i, out) { const S = i ? 'R' : 'L', a = this.b['one3' + S], b = this.b['one2' + S]; a.getWorldPosition(out); const p = b.getWorldPosition(new V()); return out.add(out.clone().sub(p).multiplyScalar(.75)); }
   firstPerson(on) { this.fp = on; this.plate.visible = !on; }
   // hands: [{ p, dir, palm, curl }] left then right
   pose(dt, head, yaw, headQ, hands, vel, back = .06) {
@@ -61,6 +66,6 @@ export class Ape {
     if ((this.blink -= dt) < 0) this.blink = 1.5 + Math.random() * 4; const lid = this.blink < .13 ? .12 : 1; b.eyeL.scale.y = b.eyeR.scale.y = lid;
     if (Math.random() < dt * .25) this.ear = 1; this.ear *= Math.exp(-dt * 6); const e = Math.sin(this.t * 34) * this.ear * .28; b.earL.rotation.set(0, e - s.x * .5, 0); b.earR.rotation.set(0, -e + s.x * .5, 0);
     hands.forEach((h, i) => { const k = i ? -1 : 1, S = i ? 'R' : 'L', wrist = h.p.clone().addScaledVector(h.dir, -.1); this.arms[i].solve(wrist, v(0, .12, 0).addScaledVector(r, k * .9).addScaledVector(f, -.55), frame(h.dir, h.palm));
-      this.curl[i] += ((h.curl || 0) - this.curl[i]) * Math.min(1, dt * 16); const c = this.curl[i]; FINGERS.forEach((n, j) => { for (let q = 1; q < 4; q++) b[n + q + S].rotation.z = -k * c * (j ? [.75, 1.1, .8] : [.5, .7, .6])[q - 1]; }); });
+      const to = h.fing || [h.curl || 0, h.curl || 0, h.curl || 0]; FINGERS.forEach((n, j) => { const c = this.curl[i][j] += (to[j] - this.curl[i][j]) * Math.min(1, dt * 22); for (let q = 1; q < 4; q++) b[n + q + S].rotation.z = -k * c * (j ? [.75, 1.1, .8] : [.5, .7, .6])[q - 1]; }); });
   }
 }

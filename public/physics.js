@@ -13,6 +13,7 @@ export class World {
   }
   ci(v) { return Math.max(0, Math.min(this.n - 1, Math.floor((v + this.half) / CELL))); }
   add(a, b, c, surf) {
+    if (this.warp) [a, b, c] = [a, b, c].map(this.warp);
     const ux = b.x - a.x, uy = b.y - a.y, uz = b.z - a.z, vx = c.x - a.x, vy = c.y - a.y, vz = c.z - a.z;
     let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
     const l = Math.hypot(nx, ny, nz); if (l < 1e-9) return;
@@ -149,7 +150,7 @@ function closest(t, o, x, y, z) {
    Gorilla Locomotion. A line-for-line port of Player.cs, with the numbers
    saved in "Gorilla Rig.prefab".
 ------------------------------------------------------------------- */
-const MAX_ARM = 1.5, UNSTICK = 1, VEL_LIMIT = .4, MAX_JUMP = 6.5, JUMP_MULT = 1.1, HAND_R = .05, SLIDE = .03, PREC = .995, HISTORY = 8;
+const MAX_ARM = 1.5, UNSTICK = 1, VEL_LIMIT = .4, MAX_JUMP = 6.5, JUMP_MULT = 1.1, HAND_R = .05, SLIDE = .03, PREC = .995, SPAN = 8 / 72;
 export const HEAD_R = .15, G = 9.8;
 export const TALL = [[0, HEAD_R], [-.35, .19], [-.86, .19]];        // the monster's body, when a player is in it
 const HANG = [[.0, HEAD_R], [-.14, .15], [-.34, .15]];   // head, then the body capsule under it
@@ -159,7 +160,7 @@ export class Gorilla {
     this.w = world; this.pos = new V(); this.vel = new V();       // pos is the rig (play-space) origin
     this.headLocal = new V(0, 1, 0); this.handLocal = [new V(), new V()];
     this.last = [new V(), new V()]; this.lastHead = new V(); this.lastPos = new V();
-    this.was = [false, false]; this.hit = [null, null]; this.hist = []; this.avg = new V(); this.hi = 0;
+    this.was = [false, false]; this.hit = [null, null]; this.hist = []; this.avg = new V();
     this.hang = HANG; this.arm = MAX_ARM; this.mult = JUMP_MULT; this.max = MAX_JUMP;      // the mods can turn these up
     this.g = G; this.grounded = false; this.contacts = []; this.onTouch = () => {};
   }
@@ -171,17 +172,19 @@ export class Gorilla {
   teleport(p) {
     this.pos.copy(p).sub(this.headLocal); this.vel.set(0, 0, 0); this.lastPos.copy(this.pos); this.head(this.lastHead);
     for (const i of [0, 1]) { this.last[i].copy(this.hand(i)); this.was[i] = false; }
-    this.hist = Array.from({ length: HISTORY }, () => new V()); this.avg.set(0, 0, 0);
+    this.rest();
   }
+  // how fast you are going is how far you went over how long it took, across the last ninth of a second. counting frames instead made every late or short frame throw you
+  rest() { this.hist = [{ d: new V(), t: SPAN }]; this.avg.set(0, 0, 0); }
   // pick up again from here, hands and all, after something else has been moving you
-  loose() { this.lastPos.copy(this.pos); this.head(this.lastHead); for (const i of [0, 1]) { this.last[i].copy(this.hand(i)); this.was[i] = false; this.hit[i] = null; } this.hist = Array.from({ length: HISTORY }, () => new V()); this.avg.set(0, 0, 0); }
+  loose() { this.lastPos.copy(this.pos); this.head(this.lastHead); for (const i of [0, 1]) { this.last[i].copy(this.hand(i)); this.was[i] = false; this.hit[i] = null; } this.rest(); }
   turn(rad) {
     const h = this.head(), y = new V(0, 1, 0);
-    this.pos.sub(h).applyAxisAngle(y, rad).add(h); this.avg.applyAxisAngle(y, rad); this.hist.forEach(v => v.applyAxisAngle(y, rad));
+    this.pos.sub(h).applyAxisAngle(y, rad).add(h); this.avg.applyAxisAngle(y, rad); this.hist.forEach(q => q.d.applyAxisAngle(y, rad)); this.vel.applyAxisAngle(y, rad);
     this.lastPos.copy(this.pos);
   }
 
-  update(dt) {
+  update(dt, real = dt) {
     const col = [false, false], first = [new V(), new V()], before = [this.vel.length(), 0], speed = [0, 0], surf = [null, null];
     const drop = new V(0, -2 * this.g * dt * dt, 0);
     for (const i of [0, 1]) {
@@ -209,8 +212,7 @@ export class Gorilla {
     }
 
     // store velocities
-    this.hi = (this.hi + 1) % HISTORY; const old = this.hist[this.hi], now = this.pos.clone().sub(this.lastPos).divideScalar(dt);
-    this.avg.add(now.clone().sub(old).divideScalar(HISTORY)); this.hist[this.hi] = now; this.lastPos.copy(this.pos);
+    this.hist.push({ d: this.pos.clone().sub(this.lastPos), t: real }); this.lastPos.copy(this.pos); let T = 0; this.avg.set(0, 0, 0); for (const q of this.hist) T += q.t; while (this.hist.length > 3 && T - this.hist[0].t >= SPAN) T -= this.hist.shift().t; for (const q of this.hist) this.avg.add(q.d); this.avg.divideScalar(Math.max(T, .02));
     if (col[0] || col[1]) {
       const m = this.avg.length();
       if (m > VEL_LIMIT) this.vel.copy(this.avg).multiplyScalar(m * this.mult > this.max ? this.max / m : this.mult);
@@ -226,7 +228,7 @@ export class Gorilla {
       if (surf[i]) this.hit[i] = surf[i].normal; else if (!col[i]) this.hit[i] = null;
       this.was[i] = col[i];
     }
-    this.fall(dt, .6);
+    this.fall(dt, col[0] || col[1] ? .6 : .95); if (this.grounded && !col[0] && !col[1] && Math.hypot(this.vel.x, this.vel.z) < .12) this.vel.x = this.vel.z = 0;
     this.head(this.lastHead);      // lastPos stays where the hands left it, as in Player.cs: speed kept in the air has to count toward the next push
   }
 

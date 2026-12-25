@@ -1,15 +1,15 @@
 // Moderators: the two hammers, the badge, and the rack in the stump they hang on. The server decides who is one; nothing here can fake it.
 import * as T from 'three';
-import { write } from './font.js';
+import { write, hi, HI } from './font.js';
 const V = T.Vector3, Q = T.Quaternion, v = (x, y, z) => new V(x, y, z);
 // key, name on the computer, what is written on the tape
 export const EVENTS = [['low', 'low gravity', 'low grav'], ['hunt', 'monster hunt', 'hunt'], ['dark', 'lights out', 'lights'], ['heads', 'big heads', 'heads'], ['freeze', 'freeze all', 'freeze'], ['bring', 'bring all', 'all here']];
 
 const R = Math.random, hexa = h => '#' + h.toString(16).padStart(6, '0');
-export function canvas(w, h, draw) { const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'); draw(g, w, h); const t = new T.CanvasTexture(c); t.magFilter = T.NearestFilter; t.colorSpace = T.SRGBColorSpace; t.anisotropy = 4; return t; }
+export function canvas(w, h, draw) { const c = document.createElement('canvas'); hi(c, w, h); const g = c.getContext('2d'); draw(g, w, h); const t = new T.CanvasTexture(c); t.magFilter = T.LinearFilter; t.colorSpace = T.SRGBColorSpace; t.anisotropy = 4; return t; }
 export const specks = (g, w, h, n, cols, l = 1) => { for (let i = 0; i < n; i++) { g.fillStyle = cols[R() * cols.length | 0]; g.fillRect(R() * w | 0, R() * h | 0, 1 + R() * l | 0, 1); } };
 // lettering through a stencil that has been used too many times
-export function stencil(g, s, x, y, col, z, worn) { const c = document.createElement('canvas'); c.width = 200; c.height = 40; const q = c.getContext('2d'); write(q, s, 0, 0, col, z); const n = s.length * 6 * z * 7 * z; q.globalCompositeOperation = 'destination-out'; for (let i = 0; i < n * worn; i++) q.fillRect(R() * s.length * 6 * z | 0, R() * 7 * z | 0, 1 + R() * 2 | 0, 1); g.drawImage(c, Math.round(x - (s.length * 6 * z - z) / 2), y); }
+export function stencil(g, s, x, y, col, z, worn) { const c = document.createElement('canvas'); hi(c, 200, 40); const q = c.getContext('2d'); write(q, s, 0, 0, col, z); const n = s.length * 6 * z * 7 * z; q.globalCompositeOperation = 'destination-out'; for (let i = 0; i < n * worn; i++) q.fillRect(R() * s.length * 6 * z | 0, R() * 7 * z | 0, 1 + R() * 2 | 0, 1); g.drawImage(c, Math.round(x - (s.length * 6 * z - z) / 2), y, 200, 40); }
 export const tape = s => canvas(s.length * 6 + 9, 13, (g, w, h) => { g.fillStyle = '#cbbd95'; g.fillRect(0, 0, w, h); specks(g, w, h, w, ['#bcae85', '#d6c9a4'], 7); for (const x of [0, w - 1]) for (let y = 0; y < h; y++) if (R() < .5) g.clearRect(x, y, 1, 1); write(g, s, 5, 3, '#26221f'); });
 export const L = o => new T.MeshLambertMaterial(o);
 
@@ -80,7 +80,7 @@ export class Rack {
     EVENTS.forEach(([k, , label], i) => { const push = k === 'bring', x = push ? .655 : SX[i], box = new T.Mesh(new T.BoxGeometry(push ? .19 : .13, push ? .17 : .14, .05), tin), y = BY + (push ? .01 : 0); box.position.set(x, y, .06); box.rotation.z = (R() - .5) * .05; g.add(box);
       if (push) { const ring = new T.Mesh(new T.CylinderGeometry(.075, .08, .02, 12), black), cap = new T.Mesh(new T.CylinderGeometry(.055, .062, .05, 12), L({ color: 0x9c3322 })); for (const o of [ring, cap]) { o.rotation.x = Math.PI / 2; g.add(o); } ring.position.set(x, y, .09); cap.position.set(x, y, .115); this.sw[k] = { cap, p: 0 }; }
       else { const slot = new T.Mesh(new T.BoxGeometry(.03, .085, .006), black); slot.position.set(x, y - .012, .086); g.add(slot); const lev = new T.Group(), rod = new T.Mesh(new T.CylinderGeometry(.007, .009, .09, 6), steel), knob = new T.Mesh(new T.IcosahedronGeometry(.0185, 1), black); rod.position.y = .045; knob.position.y = .094; lev.add(rod, knob); lev.position.set(x, y - .012, .085); g.add(lev); const lens = new T.Mesh(new T.IcosahedronGeometry(.0125, 1), new T.MeshBasicMaterial({ color: 0x35100a })); lens.position.set(x, y + .056, .09); g.add(lens); this.sw[k] = { lev, lens, a: 0 }; }
-      const t = tape(label), w = t.image.width * .0031; flat(new T.PlaneGeometry(w, .04), t, x, BY - .112, .037, (R() - .5) * .09); this.hot.push({ id: k, o: box, at: v(x, y, .11), r: push ? .16 : .14 }); });
+      const t = tape(label), w = t.image.width / HI * .0031; flat(new T.PlaneGeometry(w, .04), t, x, BY - .112, .037, (R() - .5) * .09); this.hot.push({ id: k, o: box, at: v(x, y, .11), r: push ? .16 : .14 }); });
     g.traverse(o => { if (o.material?.isMeshLambertMaterial && !o.userData.dim) { o.userData.dim = 1; } }); g.updateMatrixWorld(true); this.inv = g.matrixWorld.clone().invert();
   }
   tick(mod, hammer, badge, live, dt) { for (const h of this.hot) { if (h.id > 0) h.o.visible = !(mod && hammer === h.id); if (h.id === 'badge') h.o.visible = !(mod && badge); }
@@ -125,7 +125,7 @@ export class Perks {
     // the owner's tag hangs over the middle
     const tag = makeTag(''); tag.scale.setScalar(.62); tag.position.set(0, 1.225, .065); tag.rotation.z = -.03; g.add(tag); this.hot.push({ id: 'tag', o: tag, at: v(0, 1.225, .09), r: .16 }); for (const x of [-.13, .13]) { const n = put(new T.CylinderGeometry(.005, .005, .07, 5), steel, x, 1.318, .06); n.rotation.x = Math.PI / 2 - .1; }
     PERKS.forEach(([k, label], i) => { const x = X[i], box = put(new T.BoxGeometry(.13, .14, .05), tin, x, BY, .06); box.rotation.z = (R() - .5) * .06; put(new T.BoxGeometry(.03, .085, .006), black, x, BY - .012, .086); const lev = new T.Group(); lev.position.set(x, BY - .012, .085); g.add(lev); put(new T.CylinderGeometry(.007, .009, .09, 6), steel, 0, .045, 0, lev); put(new T.IcosahedronGeometry(.0185, 1), red, 0, .094, 0, lev); const lens = put(new T.IcosahedronGeometry(.0125, 1), new T.MeshBasicMaterial({ color: 0x35100a }), x, BY + .056, .09); this.sw[k] = { lev, lens, a: 0 };
-      const t = tape(label), w = t.image.width * .0031, m = put(new T.PlaneGeometry(w, .04), new T.MeshBasicMaterial({ map: t, color: lamp(x, BY - .112), transparent: true, alphaTest: .4 }), x, BY - .112, .037); m.rotation.z = (R() - .5) * .09; this.hot.push({ id: k, o: box, at: v(x, BY, .11), r: .15 }); this.hot.push({ id: k, o: box, at: v(x, .97, .1), r: .15 }); });
+      const t = tape(label), w = t.image.width / HI * .0031, m = put(new T.PlaneGeometry(w, .04), new T.MeshBasicMaterial({ map: t, color: lamp(x, BY - .112), transparent: true, alphaTest: .4 }), x, BY - .112, .037); m.rotation.z = (R() - .5) * .09; this.hot.push({ id: k, o: box, at: v(x, BY, .11), r: .15 }); this.hot.push({ id: k, o: box, at: v(x, .97, .1), r: .15 }); });
     g.updateMatrixWorld(true); this.inv = g.matrixWorld.clone().invert();
   }
   tick(tagOn, state, dt) { this.t += dt; this.hot[0].o.visible = !tagOn; Rack.prototype.tick.call({ hot: [], sw: this.sw }, false, 0, false, state, dt); const A = this.sw.arms.a, S = this.sw.speed.a; this.rule.forEach((j, i) => j.rotation.z = i ? (i & 1 ? 1 : -1) * (2.95 - A * 2.75) : .1 + A * .25); this.needle.rotation.z = 2.2 - S * (3.9 + Math.sin(this.t * 31) * .06); this.spin = (this.spin || 0) + ((state.fly ? 26 : 0) - (this.spin || 0)) * Math.min(1, dt * 2); this.prop.rotation.z += this.spin * dt; }
