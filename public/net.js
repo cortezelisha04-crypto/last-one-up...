@@ -6,7 +6,7 @@ const vec = (a, n = 3) => Array.from({ length: n }, (_, i) => num(Array.isArray(
 export const cleanName = s => String(s ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12);
 export const cleanCode = s => String(s ?? '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 10);
 export const cleanColor = c => vec(c).map(k => Math.round(Math.max(0, Math.min(9, k))));
-const beast = m => Array.isArray(m) && (m.length === 8 || m.length === 9) ? [m[0] === 1, ['away', 'roam', 'search', 'stare', 'slip', 'chase', 'climb', 'air', 'perch', 'dig', 'door'].includes(m[1]) ? m[1] : 'roam', vec(m[2]), vec(m[3]), vec(m[4]), num(m[5], 0, 1), num(m[6], 0, 9), Array.isArray(m[7]) ? vec(m[7]) : 0, Number.isInteger(m[8]) ? m[8] : -1] : null;
+const beast = m => Array.isArray(m) && (m.length === 8 || m.length === 9) ? [m[0] === 1, ['away', 'roam', 'search', 'stare', 'slip', 'chase', 'climb', 'air', 'perch', 'dig', 'door', 'wall'].includes(m[1]) ? m[1] : 'roam', vec(m[2]), vec(m[3]), vec(m[4]), num(m[5], 0, 1), num(m[6], 0, 9), Array.isArray(m[7]) ? vec(m[7]) : 0, Number.isInteger(m[8]) ? m[8] : -1] : null;
 export const MAX = 10, STALE = 5000, GONE = 20000;
 const wait = ms => new Promise(r => setTimeout(r, ms));
 

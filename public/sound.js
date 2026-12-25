@@ -35,7 +35,7 @@ export function startSound() {
   if (ctx) { ctx.resume(); return; }
   const A = window.AudioContext || window.webkitAudioContext; if (!A) return;
   ctx = new A(); out = ctx.createGain(); out.gain.value = .75; out.connect(ctx.destination);
-  for (const k in MATS) bank[k] = Array.from({ length: 5 }, () => make(MATS[k]));
+  loadNoise(); for (const k in MATS) bank[k] = Array.from({ length: 5 }, () => make(MATS[k]));
 }
 // a pistol going off: the crack, the thump in your chest, the woods answering, then the slide coming home
 let shots = null;
@@ -55,6 +55,18 @@ export function step(surf, strength, side) {
   s.start();
 }
 export const audio = () => ctx;
+
+// coco's two sounds, from files: one while he is after you, one while he has you
+const noise = {}; let asked = false; async function loadNoise() { if (asked) return; asked = true; try { const j = await (await fetch('./noise.json')).json(); for (const k in j) noise[k] = await ctx.decodeAudioData(Uint8Array.from(atob(j[k]), c => c.charCodeAt(0)).buffer); } catch (e) { asked = false; } }
+let voice = null; export const heardLog = { chase: 0, gore: 0 };
+// called every frame. on: is he after somebody near enough to hear
+export function chase(on, dist = 0, pan = 0) {
+  if (!ctx || !noise.chase) return; const t = ctx.currentTime;
+  if (!voice) { if (!on) return; const s = ctx.createBufferSource(), g = ctx.createGain(), f = ctx.createBiquadFilter(), p = ctx.createStereoPanner?.(); s.buffer = noise.chase; s.loop = true; s.loopStart = .05; s.loopEnd = noise.chase.duration - .06; f.type = 'lowpass'; g.gain.value = 0; s.connect(f); f.connect(g); if (p) { g.connect(p); p.connect(out); } else g.connect(out); s.start(0, .05); voice = { s, g, f, p, off: 0 }; heardLog.chase++; }
+  const v = on ? 1.15 / (1 + (dist * .16) ** 1.5) : 0; voice.g.gain.setTargetAtTime(v, t, on ? .12 : .16); voice.f.frequency.setTargetAtTime(14000 / (1 + dist * .13), t, .1); voice.p?.pan.setTargetAtTime(Math.max(-.85, Math.min(.85, pan)), t, .06); heardLog.now = v;
+  if (on) voice.off = 0; else if (!voice.off) voice.off = t; else if (t - voice.off > 1.2) { voice.s.stop(); voice = null; }
+}
+export function tearing(dist = 0, pan = 0) { if (!ctx || !noise.gore) return; const s = ctx.createBufferSource(), g = ctx.createGain(), f = ctx.createBiquadFilter(), p = ctx.createStereoPanner?.(); s.buffer = noise.gore; f.type = 'lowpass'; f.frequency.value = 15000 / (1 + dist * .15); g.gain.value = 1 / (1 + dist * .16); s.connect(f); f.connect(g); if (p) { p.pan.value = Math.max(-.8, Math.min(.8, pan)); g.connect(p); p.connect(out); } else g.connect(out); s.start(); heardLog.gore++; }
 
 // the brute, once he is through a door
 let roars = null; function makeRoar() { const sr = ctx.sampleRate, n = Math.floor(sr * 1.7), b = ctx.createBuffer(1, n, sr), d = b.getChannelData(0), F = [[240, 90, .5], [610, 130, 1.15], [1150, 220, 1.1], [2300, 420, .7]].map(([f, w, g]) => ({ f, w, g, a: 0, b: 0 })); let ph = 0, sub = 0, lp = 0, hp = 0, hq = 0; for (let i = 0; i < n; i++) { const t = i / sr, e = Math.min(1, t / .09) * Math.pow(Math.max(0, 1 - t / 1.68), .75), f0 = (92 - 34 * t + 16 * Math.exp(-(((t - .28) / .16) ** 2))) * (1 + .035 * Math.sin(t * 61) + .05 * (Math.random() - .5)); ph += f0 / sr; sub += f0 * .5 / sr; const saw = (ph % 1) * 2 - 1, noise = Math.random() * 2 - 1; lp += (noise - lp) * .3; const flut = .62 + .38 * Math.sin(6.283 * (27 + 5 * Math.sin(t * 9)) * t), src = (saw * .55 + ((sub % 1) * 2 - 1) * .5 + lp * 1.1) * flut, open = 1 + .32 * Math.sin(Math.min(1, t / .5) * 3.14); let y = 0; for (const q of F) { const r = Math.exp(-Math.PI * q.w / sr), c = 2 * r * Math.cos(6.283 * q.f * open / sr), z = src * (1 - r) * 2 + c * q.a - r * r * q.b; q.b = q.a; q.a = z; y += z * q.g; } hp += (y - hp) * .034; hq += (y - hp - hq) * .034; d[i] = Math.tanh((y - hp - hq) * 9) * e * .9; } return b; }

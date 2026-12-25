@@ -41,13 +41,13 @@ export class Doors {
   clear(d) { for (const s of d.slabs || []) { s.m.removeFromParent(); s.m.geometry.dispose(); } d.slabs = d.pts = null; d.dents = []; d.hole = d.lift = d.bend = 0; }
   reset(s) { this.S = s; for (const d of this.l) { this.clear(d); Object.assign(d, { s: 0, st: 0, how: -1, k: 0, t: 0, mend: 0 }); this.solid(d, false); } this.set(); }
   // somebody pressed it
-  press(d) { if (d.st > 1 || d.cool > 0) return false; d.s++; d.st = d.st ? 0 : 1; d.cool = .5; this.set(); return true; }
+  press(d) { if (d.st > 1 || d.cool > 0) return false; d.s++; d.st = d.st ? 0 : 1; if (d.st) this.count?.('door'); d.cool = .5; this.set(); return true; }
   // something starts on it, from the side that point is on
   start(d, how, from) { if (d.st !== 1) return false; d.s++; this.begin(d, how, from.clone().sub(d.p).dot(d.N) > 0 ? 1 : -1); return true; }
   begin(d, how, side) { d.st = 2; d.how = how; d.side = side; d.t = 0; d.n = 0; d.k = 1; this.sheet(d); this.set(); }
   pack() { return this.l.filter(d => d.s).map(d => [d.i, d.s, d.st, d.how, d.side]).slice(0, 24); }
   // what the others say about them. the higher count is the later word
-  hear(l) { for (const [i, s, st, how, side] of l || []) { const d = this.l[i]; if (!d || s < d.s || s === d.s && st <= d.st) continue; if (s === d.s && (st === 3 || d.st === 2)) continue; d.s = s; if (st === 2) this.begin(d, how, side); else if (st === 3) { d.how = how; d.side = side; if (d.st !== 3) { this.begin(d, how, side); d.t = LAST[how] - .01; this.tick(.02, true); } } else { if (how === 2 && d.how !== 2) { d.how = 2; d.side = side; d.hole = HR; } if (how < 0 && d.st === 3) { this.clear(d); d.how = -1; d.k = 0; } d.st = st; } this.set(); } }
+  hear(l) { for (const [i, s, st, how, side] of l || []) { const d = this.l[i]; if (!d || s < d.s || s === d.s && st <= d.st) continue; if (s === d.s && (st === 3 || d.st === 2)) continue; d.s = s; if (st === 2) this.begin(d, how, side); else if (st === 3) { d.how = how; d.side = side; if (d.st !== 3) { this.begin(d, how, side); d.t = LAST[how] - .01; this.tick(.02, true); } } else { if (how === 2 && d.how !== 2) { d.how = 2; d.side = side; d.hole = HR; } if (how < 0 && d.st === 3) { this.clear(d); d.how = -1; d.k = 0; } d.st = st; d.t = 99; } this.set(); } }
   near(p, r = 1.2) { return this.l.find(d => { const q = p.clone().sub(d.p); return Math.abs(q.dot(d.N)) < r && Math.abs(q.dot(d.U)) < d.w / 2 + .1 && q.y > -.5 && q.y < d.h; }); }
   between(a, b) { return this.l.some(d => { if (!this.shut(d)) return false; const x = a.clone().sub(d.p).dot(d.N), y = b.clone().sub(d.p).dot(d.N); if (x * y > 0) return false; const m = a.clone().lerp(b, x / (x - y || 1)).sub(d.p); return Math.abs(m.dot(d.U)) < d.w / 2 + .2; }); }
   // is one of them in the way of something walking that way?

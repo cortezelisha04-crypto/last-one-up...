@@ -25,7 +25,7 @@ export class Cards {
   touch(i, p, place) {
     let hot = null; const near = (q, r) => q.distanceTo(p) < r; if (place === 0) { if (!this.have.red && near(this.c[0].g.position, .27)) hot = 'red'; else if (near(this.r.red.p, .2)) hot = 'gate'; } else if (place === 1) { if (!this.have.blue && near(this.c[1].g.position, .27)) hot = 'blue'; else if (near(this.r.blue.p, .2)) hot = 'lock'; else if (near(this.fac.up, .24)) hot = 'up'; else if (this.k > .6 && !this.looted && near(this.fac.stash.clone().add(v(0, .1, 0)), .42)) hot = 'nuts'; }
     if (hot === this.was[i]) return false; this.was[i] = hot; if (!hot || this.busy) return false;
-    if (hot === 'red' || hot === 'blue') { this.have[hot] = true; this.tell(hot + ' key card', hot === 'red' ? 'for the bunker in the woods' : 'for the store room'); }
+    if (hot === 'red' || hot === 'blue') { this.have[hot] = true; this.count?.('card'); this.tell(hot + ' key card', hot === 'red' ? 'for the bunker in the woods' : 'for the store room'); }
     else if (hot === 'gate') { if (this.have.red) this.go(1); else this.tell('locked', 'needs the red key card'); } else if (hot === 'lock') { if (this.have.blue) this.open = true; else this.tell('locked', 'needs the blue key card'); } else if (hot === 'up') this.go(0);
     else { this.looted = true; this.earn(75); this.tell('75 nuts'); this.bits.puff(this.fac.stash.clone().add(v(0, .2, 0)), v(0, 1.6, 0), 40, [0x8d5a2e, 0xa56d3a, 0x7a4a24], { size: .06, spread: 2 }); } return true;
   }
